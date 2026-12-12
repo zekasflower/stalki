@@ -32,6 +32,10 @@ function addPage(feeds, handle, { tweets, nextCursor }) {
  * reply as an entry of its own, with the rest above it. Shown as it comes,
  * the thread would be cut in two with that reply in both halves, so the rest
  * goes on top of the chain already there instead.
+ *
+ * Read oldest first it goes the other way: a reply already listed comes
+ * again in a later one's `above`. The later one, with the whole chain, then
+ * takes the earlier one's place.
  */
 function addRepliesPage(feeds, handle, { tweets, nextCursor }) {
   const key = handle.toLowerCase()
@@ -42,9 +46,24 @@ function addRepliesPage(feeds, handle, { tweets, nextCursor }) {
   const rest = new Map(tweets.filter(tweet => shown.has(tweet.id)).map(tweet => [tweet.id, tweet.above]))
   let grew = false
 
+  // entry id -> the reply on this page that has it above, oldest first
+  const listed = new Set(current.tweets.map(entry => entry.id))
+  const carriedOn = new Map()
+  for (const tweet of tweets) {
+    const earlier = tweet.above.find(parent => listed.has(parent.id))
+    if (earlier && !carriedOn.has(earlier.id)) carriedOn.set(earlier.id, tweet)
+  }
+  const placed = new Set(carriedOn.values())
+
   feeds[key] = {
     ...current,
     tweets: current.tweets.map((entry) => {
+      const later = carriedOn.get(entry.id)
+      if (later) {
+        grew = true
+        return later
+      }
+
       const more = rest.get(entry.above[0]?.id)
       if (!more?.length) return entry
 
@@ -53,7 +72,10 @@ function addRepliesPage(feeds, handle, { tweets, nextCursor }) {
     }),
   }
 
-  addPage(feeds, handle, { tweets: tweets.filter(tweet => !rest.has(tweet.id)), nextCursor })
+  addPage(feeds, handle, {
+    tweets: tweets.filter(tweet => !rest.has(tweet.id) && !placed.has(tweet)),
+    nextCursor,
+  })
 
   // A page that only carried chains on still got somewhere: it isn't the end.
   if (grew && !feeds[key].nextCursor) feeds[key].nextCursor = nextCursor
@@ -102,7 +124,8 @@ export const useGeneralStore = defineStore('general', {
     // kept once more for those, under the handle with the dates and then the
     // words after it ("nasa 2026-11-20..2026-11-25 artemis", either left
     // empty; see feedKey in useTargetFeeds). No handle has a space in it, so the
-    // two never meet.
+    // two never meet. Read in another order than the newest first, the handle
+    // has the order after it ("nasa#oldest"), and no handle has a # either.
     timelines: {},
     // handle (lowercased) -> the same, for the Media tab: only the posts with
     // photos or videos. Absent until the tab is first opened.

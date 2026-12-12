@@ -377,13 +377,14 @@ const SEARCH_TRIES = 3
 const SEARCH_WAIT = 1500
 
 /**
- * One page of a search, newest first. The service often answers that the
- * search couldn't be completed right now and to retry in a few seconds
- * (without charging for it), sometimes several times running, so that is
- * what happens here before the failure is passed on.
+ * One page of a search, newest first, or for `Top` in X's own ranking. The
+ * service often answers that the search couldn't be completed right now and
+ * to retry in a few seconds (without charging for it), sometimes several
+ * times running, so that is what happens here before the failure is passed
+ * on.
  */
-async function search(query, cursor) {
-  const params = new URLSearchParams({ query, queryType: 'Latest' })
+async function search(query, cursor, queryType = 'Latest') {
+  const params = new URLSearchParams({ query, queryType })
   if (cursor) params.set('cursor', cursor)
 
   for (let attempt = 1; ; attempt++) {
@@ -435,41 +436,172 @@ function narrowedTo({ text, since, until } = {}) {
   return terms.map(term => ` ${term}`).join('')
 }
 
-/**
- * One page of the account's tweets with the words searched for, from the
- * dates picked (see narrowedTo()), newest first: what the Tweets tab lists
- * once either is set. The timeline can't be asked for words or dates, so
- * this is a search, like the Media tab's: their posts, their reposts and the
- * rest of their threads, without their replies to other people, as the
- * timeline has it.
+/*
+ * The orders a profile's feeds can be read in (the sort beside List and
+ * Grid):
+ *
+ *   recent   newest first, the search's Latest
+ *   popular  the search's Top: X's own ranking of what did well, as X's Top
+ *            tab has it. Not strictly by likes, and the newest mixed in.
+ *   oldest   oldest first. The search only reads newest first, so this walks
+ *            forward through time instead (see oldestPage()).
+ *
+ * The API has no other order: nothing by likes, reposts or views.
  */
-export async function searchTweets(handle, { cursor, text, since, until } = {}) {
-  const body = await search(
-    `from:${handle} (filter:self_threads OR -filter:replies)${narrowedTo({ text, since, until })}`,
-    cursor,
-  )
 
-  return toPage(body.tweets, body, cursor)
+// The most a search page holds.
+const PAGE_SIZE = 20
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+// X's first day, for an account whose own isn't known.
+const X_BEGAN = Date.UTC(2006, 2, 21)
+// Each slice of time oldestPage() asks for is sized to hold about a page.
+// One that looks to hold more than three is cut smaller before its pages are
+// asked for, unless it is down to an hour.
+const SLICE_AIM = PAGE_SIZE
+const SLICE_PAGES = 3
+const SLICE_MOST_PAGES = 10
+// How many slices one page of the feed may ask for while finding nothing
+// (each empty one four times as long as the last), or finding too much.
+const SLICE_TRIES = 12
+
+const seconds = moment => Math.floor(moment / 1000)
+
+/**
+ * One page of a search for `query` in `order` (see above): the raw tweets,
+ * and where the next page starts, or null at the end. `since` and `until`
+ * keep it to the dates picked (see narrowedTo()).
+ *
+ * `joined` and `count` are the account's first day and how many tweets it
+ * has, which size the first slice of an oldest-first walk.
+ */
+async function searchPage(query, { cursor, order, since, until, joined, count }) {
+  if (order === 'oldest') return oldestPage(query, cursor, { since, until, joined, count })
+
+  const body = await search(`${query}${narrowedTo({ since, until })}`, cursor, order === 'popular' ? 'Top' : 'Latest')
+
+  return { raws: (body.tweets ?? []).filter(Boolean), nextCursor: nextCursorOf(body, cursor) }
 }
 
 /**
- * One page of the account's own posts with photos or videos, newest first:
- * what X's Media tab lists. The API has no endpoint for that, so this is a
- * search, which means it reaches only what X's search has indexed. Reposts
- * and replies are left out, as the timeline leaves them out. `text`, `since`
- * and `until` keep it to the words searched for and the dates picked (see
- * narrowedTo()).
+ * The next page of an oldest-first walk. The search reads newest first, so
+ * the walk goes forward through time a slice at a time, from the From date
+ * or the day the account was made, each slice small enough to be read
+ * whole and put in order. A slice that found nothing is skipped, and the
+ * next is four times as long; one with too much for a few pages is cut
+ * smaller; and each is sized after the last to hold about a page.
+ *
+ * The cursor is the walk's own: where the next slice starts, and how long it
+ * is.
+ */
+async function oldestPage(query, cursor, { since, until, joined, count }) {
+  const end = until ?? Date.now()
+  const start = since ?? (Date.parse(joined) || X_BEGAN)
+  let from = cursor?.from ?? start
+  let span = cursor?.span ?? firstSpan(start, end, count)
+
+  for (let tries = 0; tries < SLICE_TRIES && from < end; tries++) {
+    const to = Math.min(from + span, end)
+    const slice = await wholeSlice(`${query} since_time:${seconds(from)} until_time:${seconds(to)}`, from, to)
+
+    if (slice.perMs) {
+      // Too many for one slice: as long as holds about a page at that rate.
+      span = Math.max(SLICE_AIM / slice.perMs, HOUR)
+      continue
+    }
+
+    if (!slice.raws.length) {
+      from = to
+      span *= 4
+      continue
+    }
+
+    const next = Math.min(Math.max(span * SLICE_AIM / slice.raws.length, span / 4), span * 4)
+
+    // Turned round by id rather than reversed: the search sends a slice
+    // newest first, but not always strictly. Ids grow with time, and a
+    // repost's own id is when it was reposted.
+    return {
+      raws: slice.raws.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)),
+      nextCursor: to < end ? { from: to, span: Math.max(next, HOUR) } : null,
+    }
+  }
+
+  return { raws: [], nextCursor: null }
+}
+
+/** A first slice that would hold about a page if the account tweeted evenly. */
+function firstSpan(start, end, count) {
+  const perMs = (count || 1) / Math.max(end - start, DAY)
+  return Math.min(Math.max(SLICE_AIM / perMs, HOUR), 365 * DAY)
+}
+
+/**
+ * Every tweet `query` finds between `from` and `to`, newest first, as the
+ * search reads them. A page that isn't full is the last: the search says
+ * there is another even when there isn't, and that one comes back empty.
+ *
+ * When the first page shows the slice holds more than a few pages, the rest
+ * isn't asked for: `perMs`, the rate the tweets came at, says so instead.
+ */
+async function wholeSlice(query, from, to) {
+  let body = await search(query)
+  const raws = (body.tweets ?? []).filter(Boolean)
+
+  if (raws.length < PAGE_SIZE) return { raws }
+
+  const oldest = Date.parse(raws.at(-1).createdAt)
+  const perMs = raws.length / Math.max(to - oldest, 1000)
+
+  if (to - from > HOUR && (to - from) * perMs > PAGE_SIZE * SLICE_PAGES) return { raws: [], perMs }
+
+  for (let pages = 1; pages < SLICE_MOST_PAGES && body.has_next_page && body.next_cursor; pages++) {
+    const cursor = body.next_cursor
+    body = await search(query, cursor)
+    const more = (body.tweets ?? []).filter(Boolean)
+
+    raws.push(...more)
+    if (more.length < PAGE_SIZE || body.next_cursor === cursor) break
+  }
+
+  return { raws }
+}
+
+/**
+ * One page of the account's tweets with the words searched for, from the
+ * dates picked (see narrowedTo()), in the order picked (see searchPage()):
+ * what the Tweets tab lists once any of them is set. The timeline can't be
+ * asked for words, dates or an order, so this is a search, like the Media
+ * tab's: their posts, their reposts and the rest of their threads, without
+ * their replies to other people, as the timeline has it.
+ */
+export async function searchTweets(handle, { cursor, text, since, until, order, joined, count } = {}) {
+  const { raws, nextCursor } = await searchPage(
+    `from:${handle} (filter:self_threads OR -filter:replies)${narrowedTo({ text })}`,
+    { cursor, order, since, until, joined, count },
+  )
+
+  return { tweets: raws.map(raw => normalizeTweet(raw)).filter(Boolean), nextCursor }
+}
+
+/**
+ * One page of the account's own posts with photos or videos, newest first
+ * or in the order picked (see searchPage()): what X's Media tab lists. The
+ * API has no endpoint for that, so this is a search, which means it reaches
+ * only what X's search has indexed. Reposts and replies are left out, as the
+ * timeline leaves them out. `text`, `since` and `until` keep it to the words
+ * searched for and the dates picked (see narrowedTo()).
  *
  * Asked for only when the Media tab is opened, or all the media is asked
  * for, so a profile that is only looked at doesn't pay for it.
  */
-export async function fetchMedia(handle, { cursor, text, since, until } = {}) {
-  const body = await search(
-    `from:${handle} filter:media -filter:retweets -filter:replies${narrowedTo({ text, since, until })}`,
-    cursor,
+export async function fetchMedia(handle, { cursor, text, since, until, order, joined, count } = {}) {
+  const { raws, nextCursor } = await searchPage(
+    `from:${handle} filter:media -filter:retweets -filter:replies${narrowedTo({ text })}`,
+    { cursor, order, since, until, joined, count },
   )
 
-  return toPage(body.tweets, body, cursor)
+  return { tweets: raws.map(raw => normalizeTweet(raw)).filter(Boolean), nextCursor }
 }
 
 // Far more than the endpoint sends at once, so only a malformed payload (one
@@ -477,8 +609,8 @@ export async function fetchMedia(handle, { cursor, text, since, until } = {}) {
 const THREAD_MAX = 100
 
 /**
- * One page of the account's replies, newest first, each with what it
- * answers: what X's Replies tab lists. There, a reply stands under the tweet
+ * One page of the account's replies, newest first or in the order picked
+ * (see searchPage()), each with what it answers: what X's Replies tab lists. There, a reply stands under the tweet
  * it answers, whoever wrote that, and a reply to one's own tweet counts too.
  *
  * Two lookups. The replies come from a search, like the Media tab's posts,
@@ -498,10 +630,13 @@ const THREAD_MAX = 100
  * the dates picked (see narrowedTo()). What they answer need not have the
  * words, and can be older.
  */
-export async function fetchReplies(handle, { cursor, text, since, until } = {}) {
-  const body = await search(`from:${handle} filter:replies${narrowedTo({ text, since, until })}`, cursor)
+export async function fetchReplies(handle, { cursor, text, since, until, order, joined, count } = {}) {
+  const { raws, nextCursor } = await searchPage(
+    `from:${handle} filter:replies${narrowedTo({ text })}`,
+    { cursor, order, since, until, joined, count },
+  )
 
-  const replies = (body.tweets ?? []).filter(raw => raw?.inReplyToId)
+  const replies = raws.filter(raw => raw.inReplyToId)
   const byId = new Map(replies.map(raw => [String(raw.id), raw]))
 
   // A parent that is itself one of these replies is here already.
@@ -549,7 +684,7 @@ export async function fetchReplies(handle, { cursor, text, since, until } = {}) 
     })
     .filter(Boolean)
 
-  return { tweets, nextCursor: nextCursorOf(body, cursor) }
+  return { tweets, nextCursor }
 }
 
 /**

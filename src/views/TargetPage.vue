@@ -91,6 +91,16 @@ function showEverything() {
   clearDates()
 }
 
+// The order every tab is read in, picked beside List and Grid: newest
+// first, X's own Top, or oldest first (searchPage() in the API module).
+const sort = ref('recent')
+
+const sortItems = [
+  { label: 'Recent', value: 'recent' },
+  { label: 'Popular', value: 'popular' },
+  { label: 'Oldest', value: 'oldest' },
+]
+
 // After the last tweet: in reach means fetch the next page (useTargetFeeds).
 const sentinel = ref(null)
 
@@ -98,6 +108,7 @@ const sentinel = ref(null)
 const {
   limits,
   feedKey,
+  searched,
   FEEDS,
   feed,
   feedGroups,
@@ -112,7 +123,7 @@ const {
   couldntLoad,
   shimmerCards,
   loadingLabel,
-} = useTargetFeeds({ username, profile, tab, view, words, dates, sentinel })
+} = useTargetFeeds({ username, profile, tab, view, words, dates, sort, sentinel })
 
 // "See all media", under the tabs.
 const { seeAllMedia, mediaOpening, noMedia } = useAllMedia({
@@ -141,11 +152,12 @@ const { viewJoinsTabs, feedTop, notePressedTab, backToTop } = useStickyTabs({
 })
 
 // The pinned tweet heads the Tweets tab, in either layout. As on X, the
-// other tabs have none, and neither do tweets kept to some words or dates:
-// it is among them if it belongs there. It comes in with the tweets under
-// it, rather than standing alone over their shimmer.
+// other tabs have none, and neither do tweets kept to some words or dates,
+// or read in another order: it is among them if it belongs there. It comes
+// in with the tweets under it, rather than standing alone over their
+// shimmer.
 const pin = computed(() => (
-  tab.value === 'tweets' && !limits.value && store.tweetsFor(username.value) ? pinned.value : null
+  tab.value === 'tweets' && !searched.value && store.tweetsFor(username.value) ? pinned.value : null
 ))
 
 /**
@@ -203,6 +215,14 @@ const feedNote = computed(() => {
     }[tab.value]
   }
 
+  // Read in another order, the search found nothing, though the account
+  // may have tweeted.
+  if (sort.value !== 'recent') {
+    if (!nothing) return ''
+
+    return { tweets: 'No tweets found', replies: 'No replies found', media: 'No media found' }[tab.value]
+  }
+
   if (tab.value === 'media') return nothing ? 'No media yet' : ''
   if (tab.value === 'replies') return nothing ? 'No replies yet' : ''
 
@@ -225,6 +245,7 @@ const noteClears = computed(() => {
 watch(username, () => {
   resetFailures()
   tab.value = 'tweets'
+  sort.value = 'recent'
   // The next profile starts with all of its own. (Not clearDates(), which
   // would also leave a tweet's page the reader has just arrived at.)
   range.reset()
@@ -234,14 +255,14 @@ watch(username, () => {
   recheckEnd()
 })
 
-// Other words or dates are other feeds: a page that failed for the last
-// ones says nothing about these.
-watch([words, dates], () => resetFailures())
+// Other words, dates or orders are other feeds: a page that failed for the
+// last ones says nothing about these.
+watch([words, dates, sort], () => resetFailures())
 
-// Another tab, layout, search or stretch of dates starts from its top, and
-// may leave the end of the feed in reach at once: that is how a feed's first
-// page is asked for, other than the timeline's own.
-watch([tab, view, words, dates], () => {
+// Another tab, layout, search, stretch of dates or order starts from its
+// top, and may leave the end of the feed in reach at once: that is how a
+// feed's first page is asked for, other than the timeline's own.
+watch([tab, view, words, dates, sort], () => {
   window.scrollTo({ top: feedTop() })
   recheckEnd()
 })
@@ -264,6 +285,21 @@ const tabsUi = {
   list: 'border-0 gap-x-4 md:gap-x-3 p-0',
   trigger: 'data-[state=active]:text-default p-0',
   indicator: 'bg-(--ui-text)',
+}
+
+// The sort reads like See all media: no box, in the text's colour, easing
+// down to the muted one on hover and while open. Its menu is square in the
+// page's colours, as the date fields' calendars are.
+const sortUi = {
+  base: 'w-auto p-0 pe-5 text-sm text-default hover:text-muted data-[state=open]:text-muted cursor-pointer',
+  trailing: 'pe-0',
+  trailingIcon: 'size-4 text-current',
+  // Opens and closes at once, with no grow or shrink.
+  content: 'w-auto min-w-36 rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700 data-[state=open]:animate-none data-[state=closed]:animate-none',
+  viewport: 'divide-y-0',
+  group: 'p-1',
+  item: 'before:rounded-none text-sm data-highlighted:not-data-disabled:before:bg-(--ui-text)/8',
+  itemTrailingIcon: 'size-4',
 }
 </script>
 
@@ -385,17 +421,37 @@ const tabsUi = {
             />
           </div>
 
-          <UTabs
-            ref="viewLine"
-            v-model="view"
-            variant="link"
-            color="neutral"
-            :content="false"
-            :items="viewTabs"
-            :ui="tabsUi"
-            class="max-md:order-3 max-md:mb-3"
-            @update:model-value="leaveTweet"
-          />
+          <!-- List and Grid, and at the line's end the order the tweets are
+               read in. Picked on a tweet's page, it goes back to the feed,
+               as the tabs do. The button always reads "Sort by"; the order
+               picked is the one ticked in its menu. -->
+          <div class="max-md:order-3 max-md:mb-3 flex items-center justify-between gap-x-4">
+            <UTabs
+              ref="viewLine"
+              v-model="view"
+              variant="link"
+              color="neutral"
+              :content="false"
+              :items="viewTabs"
+              :ui="tabsUi"
+              @update:model-value="leaveTweet"
+            />
+
+            <USelect
+              v-model="sort"
+              :items="sortItems"
+              variant="none"
+              size="sm"
+              trailing-icon="lucide:chevron-down"
+              selected-icon="lucide:check"
+              aria-label="Sort"
+              :content="{ align: 'end', sideOffset: 8 }"
+              :ui="sortUi"
+              @update:model-value="leaveTweet"
+            >
+              Sort by
+            </USelect>
+          </div>
 
           <!-- A plain link, flush with the tabs above it, in the text's own
                color: muted, it read as one more tab that isn't selected. The

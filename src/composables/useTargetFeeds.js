@@ -6,10 +6,11 @@ import { useGeneralStore } from '@/stores/general'
 /**
  * The profile page's three feeds and their paging: the open `tab` of
  * `username`'s account (`profile`), kept to the `words` searched for and the
- * `dates` picked. `view` is the layout, list or grid, and `sentinel` the
- * element after the last tweet.
+ * `dates` picked, in the `sort` picked: recent, popular or oldest (see
+ * searchPage() in the API module). `view` is the layout, list or grid, and
+ * `sentinel` the element after the last tweet.
  */
-export function useTargetFeeds({ username, profile, tab, view, words, dates, sentinel }) {
+export function useTargetFeeds({ username, profile, tab, view, words, dates, sort, sentinel }) {
   const store = useGeneralStore()
 
   // What the feeds are kept to, as the searches take it: the words, and the
@@ -24,11 +25,21 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sen
   // so going back to one, or to none, costs nothing. In lower case, as the
   // store keeps it: the same words in other capitals are the same feed, and a
   // page already out for it must be seen as out, not paid for a second time.
-  const feedKey = computed(() => (
-    limits.value
-      ? [username.value, dates.value?.key ?? '', words.value].join(' ')
-      : username.value
-  ).toLowerCase())
+  // Read in another order than the newest first, a feed is kept apart under
+  // the handle with the order after it ("nasa#oldest").
+  const feedKey = computed(() => {
+    const account = sort.value === 'recent' ? username.value : `${username.value}#${sort.value}`
+
+    return (limits.value ? [account, dates.value?.key ?? '', words.value].join(' ') : account).toLowerCase()
+  })
+
+  // The timeline is newest first, and can't be asked for words or dates. With
+  // any of them the Tweets tab is a search, like the other two tabs.
+  const searched = computed(() => Boolean(limits.value) || sort.value !== 'recent')
+
+  // What a search needs for the order picked: the order, and for oldest
+  // first the account's first day and how much it has tweeted.
+  const ordering = account => ({ order: sort.value, joined: account.joinedAt, count: account.tweets })
 
   /*
    * Each tab's feed: what it has so far (null until its first page arrives),
@@ -41,23 +52,21 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sen
     tweets: {
       list: key => store.tweetsFor(key),
       cursor: key => store.nextCursorFor(key),
-      // The timeline can't be asked for words or dates. With either it is a
-      // search.
-      fetch: (account, cursor) => (limits.value
-        ? searchTweets(account.handle, { cursor, ...limits.value })
+      fetch: (account, cursor) => (searched.value
+        ? searchTweets(account.handle, { cursor, ...limits.value, ...ordering(account) })
         : fetchTweets(account.id, { cursor })),
       append: (key, page) => store.appendTimeline(key, page),
     },
     replies: {
       list: key => store.repliesByFor(key),
       cursor: key => store.nextRepliesByCursorFor(key),
-      fetch: (account, cursor) => fetchReplies(account.handle, { cursor, ...limits.value }),
+      fetch: (account, cursor) => fetchReplies(account.handle, { cursor, ...limits.value, ...ordering(account) }),
       append: (key, page) => store.appendRepliesBy(key, page),
     },
     media: {
       list: key => store.mediaFor(key),
       cursor: key => store.nextMediaCursorFor(key),
-      fetch: (account, cursor) => fetchMedia(account.handle, { cursor, ...limits.value }),
+      fetch: (account, cursor) => fetchMedia(account.handle, { cursor, ...limits.value, ...ordering(account) }),
       append: (key, page) => store.appendMedia(key, page),
     },
   }
@@ -126,7 +135,7 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sen
 
     const source = FEEDS[which]
     const cursor = source.cursor(key)
-    const notAskedFor = (which !== 'tweets' || Boolean(limits.value)) && !source.list(key)
+    const notAskedFor = (which !== 'tweets' || searched.value) && !source.list(key)
 
     if (!cursor && !notAskedFor) return
 
@@ -161,12 +170,12 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sen
   }
 
   // A feed's first page didn't come: the Replies or Media tab's, or any tab's
-  // for a search or the dates picked. (The timeline's own comes with the
-  // profile.) With no posts to end, its failure stands where they would be,
+  // for a search, the dates or an order picked. (The timeline's own comes
+  // with the profile.) With no posts to end, its failure stands where they would be,
   // laid out like a profile that wouldn't load, rather than as "Couldn't load
   // more" at the end of the feed.
   const firstPageFailed = computed(() => (
-    (tab.value !== 'tweets' || Boolean(limits.value))
+    (tab.value !== 'tweets' || searched.value)
     && loadMoreFailed[tab.value] && !FEEDS[tab.value].list(feedKey.value)
   ))
 
@@ -242,6 +251,7 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sen
   return {
     limits,
     feedKey,
+    searched,
     FEEDS,
     feed,
     feedGroups,

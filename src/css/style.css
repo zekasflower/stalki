@@ -1,8 +1,52 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+/*
+ * Emoji as Twitter draws them. Twitter's site leaves emoji to the device's
+ * own set, but swaps a few for its own: today the pistol, drawn as a real one
+ * where Apple and Google draw a water gun, and the flag of Iran, drawn as the
+ * lion and sun flag. Its fonts for these are used here as its site uses them,
+ * loaded from Twitter like the pictures, and only when a page shows one of
+ * those emoji (the unicode-range). When Twitter changes the list, these
+ * addresses change with it (see its site's stylesheet).
+ *
+ * Firefox gets the one with every flag in it: it picks a font letter by
+ * letter, so a flag's two letters have to come from the same one.
+ */
+@font-face {
+  font-family: XEmojiOverrides;
+  src: url(https://abs.twimg.com/x-web/x-web/assets/emoji-overrides/x-emoji-overrides-332c0402c0525c6f.woff2) format('woff2');
+  font-display: swap;
+  unicode-range: U+1F52B, U+1F1EE, U+1F1F7;
+}
+
+@font-face {
+  font-family: XEmojiOverridesFirefox;
+  src: url(https://abs.twimg.com/x-web/x-web/assets/emoji-overrides/x-emoji-overrides-firefox-59bee3b7b0bea1bb.woff2) format('woff2');
+  font-display: swap;
+  unicode-range: U+1F52B, U+1F1E6-1F1FF;
+}
+
+/* Flags from the device's own emoji, and Twitter's where it has none
+   (Windows shows a flag as its two letters). */
+@font-face {
+  font-family: XEmojiFlags;
+  src: local('Apple Color Emoji'), local('AppleColorEmoji'), local('Noto Color Emoji'), local('NotoColorEmoji'),
+    local('Samsung Color Emoji'), local('SamsungColorEmoji'),
+    url(https://abs.twimg.com/x-web/x-web/assets/emoji-overrides/x-emoji-overrides-firefox-59bee3b7b0bea1bb.woff2) format('woff2');
+  font-display: swap;
+  unicode-range: U+1F1E6-1F1FF;
+}
+
+@supports (-moz-appearance: none) or (-moz-orient: inline) {
+  :root {
+    --emoji-overrides: XEmojiOverridesFirefox;
+  }
+}
+
 @theme static {
-  --font-sans: 'Crimson Pro', serif;
+  /* The overrides first, so they win over Crimson Pro and the device. */
+  --font-sans: var(--emoji-overrides, XEmojiOverrides), 'Crimson Pro', serif, XEmojiFlags;
 
   /* Desktop designs are drawn at 1280px (xl). The homepage's full desktop
      sizes start at 1440px, so 2xl sits there rather than at 1536px. */
