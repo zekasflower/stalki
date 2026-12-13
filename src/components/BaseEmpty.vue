@@ -1,36 +1,47 @@
 <!--
-  A list with nothing in it yet (Targets, Bookmarks): a picture over the
-  page's two lines. In the middle of the screen, as the 404 page is: the room
-  left under it matches the header above it.
-
-  The picture is the logo's eyes in a wink, one open and one shut, unless the
-  page brings its own (`picture`), as Bookmarks does.
+  A list with nothing in it yet (Targets, Bookmarks): the page's line in
+  large type, the logo's eyes standing in for its double o in a wink, one
+  open and one shut, over a smaller line. In the middle of the screen, as
+  the 404 page is: the room left under it matches the header above it.
 -->
-<template>
-  <div class="flex-1 flex flex-col items-center justify-center gap-y-9 pb-(--ui-header-height) text-center">
-    <slot name="picture">
-      <!-- The field's own eyes (BaseLeftEye, BaseRightEye) at the logo's
-           spacing. The shut one is the same shape pressed almost flat, low
-           in its place, where the lids would meet. -->
-      <div class="relative w-42 h-11" aria-hidden="true">
-        <BaseLeftEye
-          preserveAspectRatio="none"
-          class="absolute top-0 left-0 w-[34.22%] h-full"
-        />
-        <BaseRightEye
-          preserveAspectRatio="none"
-          class="absolute bottom-[18%] right-0 w-[34.22%] h-[16%]"
-        />
-      </div>
-    </slot>
+<script setup>
+import { computed } from 'vue'
 
-    <div class="flex flex-col items-center gap-y-1">
-      <p>
-        <slot />
-      </p>
-      <p class="text-sm text-muted">
-        <slot name="hint" />
-      </p>
-    </div>
+const props = defineProps({
+  /**
+   * The large line. It needs a double o for the eyes to take the place of:
+   * "Still looking.", "No bookmarks yet".
+   */
+  line: { type: String, required: true },
+})
+
+// The letters on either side of the first double o.
+const parts = computed(() => {
+  const at = props.line.indexOf('oo')
+  return [props.line.slice(0, at), props.line.slice(at + 2)]
+})
+</script>
+
+<template>
+  <div class="flex-1 flex flex-col items-center justify-center gap-y-5 pb-(--ui-header-height) text-center">
+    <!-- 64px from tablets up. A phone gets 36px, so the longer of the two
+         lines fits the narrowest of them without breaking. -->
+    <p class="text-4xl md:text-[4rem] leading-none">
+      <!-- Read out whole. The drawn line, with eyes for letters, is left
+           out of what's read. -->
+      <span class="sr-only">{{ line }}</span>
+
+      <!-- The eyes are the field's own (BaseLeftEye, BaseRightEye), sized
+           in ems so they stay an o's size at either type size, standing on
+           the line the letters stand on. The shut one is the same shape
+           pressed to a third of its height, low in its place, where the
+           lids would meet.
+           `pre` keeps a space that falls right beside the eyes. -->
+      <span aria-hidden="true" class="flex items-baseline whitespace-pre">{{ parts[0] }}<span class="inline-flex items-end gap-x-[0.11em] ms-[0.0625em] me-[0.078em] -translate-y-[0.016em]"><BaseLeftEye preserveAspectRatio="none" class="w-[0.469em] h-[0.375em]" /><span class="relative inline-block w-[0.469em] h-[0.375em]"><BaseRightEye preserveAspectRatio="none" class="absolute left-0 bottom-[9%] w-full h-[34%]" /></span></span>{{ parts[1] }}</span>
+    </p>
+
+    <p class="text-muted">
+      <slot />
+    </p>
   </div>
 </template>

@@ -127,11 +127,10 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
       </li>
     </ul>
 
-    <BaseEmpty v-else>
-      No targets yet
-      <template #hint>
-        Press Target on a profile to keep it here.
-      </template>
+    <!-- "Targets" has no double o for the eyes, so they wink from
+         "looking", and the page's own words follow in the smaller line. -->
+    <BaseEmpty v-else line="Still looking.">
+      No targets yet. Press Target on a profile to keep it here.
     </BaseEmpty>
   </UContainer>
 </template>

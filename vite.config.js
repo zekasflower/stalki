@@ -20,15 +20,14 @@ export default defineConfig(({ mode }) => {
       ui({
         // The icons that aren't Lucide's are built into the bundle from
         // the installed @iconify-json/game-icons, rather than fetched from
-        // Iconify's API when a page first shows them.
+        // Iconify's API when a profile first shows them.
         icon: {
           clientBundle: {
             icons: [
               'game-icons:dagger-rose',
               'game-icons:cave-entrance',
               'game-icons:potion-of-madness',
-              'game-icons:mona-lisa',
-              'game-icons:stabbed-note'
+              'game-icons:mona-lisa'
             ]
           }
         },

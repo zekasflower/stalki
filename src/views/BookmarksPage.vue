@@ -35,19 +35,9 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
       />
     </div>
 
-    <!-- Its own picture in place of the wink: a note pinned with a dagger,
-         something kept, from the set the profile's dagger and cave are from.
-         Large, in the accent, and 4px nearer the words than the eyes are,
-         for the room the icon leaves around itself. -->
-    <BaseEmpty v-else>
-      <template #picture>
-        <UIcon name="game-icons:stabbed-note" class="size-28 -mb-1 text-primary" />
-      </template>
-
-      No bookmarks yet
-      <template #hint>
-        Bookmark a tweet to keep it here.
-      </template>
+    <!-- The eyes wink from the page's own word, in its double o. -->
+    <BaseEmpty v-else line="No bookmarks yet">
+      Bookmark a tweet to keep it here.
     </BaseEmpty>
   </UContainer>
 </template>
