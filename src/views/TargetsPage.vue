@@ -127,12 +127,11 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
       </li>
     </ul>
 
-    <div
-      v-else
-      class="pt-12 flex flex-col items-center gap-y-1 text-center"
-    >
-      <p>No targets yet</p>
-      <p class="text-sm text-muted">Press Target on a profile to keep it here.</p>
-    </div>
+    <BaseEmpty v-else>
+      No targets yet
+      <template #hint>
+        Press Target on a profile to keep it here.
+      </template>
+    </BaseEmpty>
   </UContainer>
 </template>

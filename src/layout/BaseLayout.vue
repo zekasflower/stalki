@@ -2,18 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { useBookmarksStore } from '@/stores/bookmarks'
-import { useTargetsStore } from '@/stores/targets'
-
 const route = useRoute()
-const targets = useTargetsStore()
-const bookmarks = useBookmarksStore()
-
-// A link appears once there's something behind it, and goes again once that
-// has all been let go. Each also stays while its page is open, where what's
-// let go of stays on the page until it's left.
-const showsTargets = computed(() => targets.list.length > 0 || route.name === 'targets')
-const showsBookmarks = computed(() => bookmarks.list.length > 0 || route.name === 'bookmarks')
 
 // On a phone, a profile's tabs take the top of the screen once it has
 // scrolled away (TargetPage), so there the header leaves with the profile.
@@ -49,14 +38,16 @@ const leavesOnPhones = computed(() => route.name === 'target')
         </div>
       </template>
 
-      <!-- The page you're on in the text colour, the rest muted. `exact` is
-           what has the link tell screen readers it's the current page. -->
-      <nav v-if="showsTargets || showsBookmarks" class="flex items-center">
-        <ULink v-if="showsTargets" to="/targets" exact class="px-3 py-1.5" active-class="text-default">
+      <!-- Both links always, even with nothing behind them yet: an empty
+           list opens on its empty state. The page you're on in the text
+           color, the rest muted. `exact` is what has the link tell screen
+           readers it's the current page. -->
+      <nav class="flex items-center">
+        <ULink to="/targets" exact class="px-3 py-1.5" active-class="text-default">
           Targets
         </ULink>
 
-        <ULink v-if="showsBookmarks" to="/bookmarks" exact class="px-3 py-1.5" active-class="text-default">
+        <ULink to="/bookmarks" exact class="px-3 py-1.5" active-class="text-default">
           Bookmarks
         </ULink>
       </nav>

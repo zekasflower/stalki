@@ -35,12 +35,19 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
       />
     </div>
 
-    <div
-      v-else
-      class="pt-12 flex flex-col items-center gap-y-1 text-center"
-    >
-      <p>No bookmarks yet</p>
-      <p class="text-sm text-muted">Bookmark a tweet to keep it here.</p>
-    </div>
+    <!-- Its own picture in place of the wink: a note pinned with a dagger,
+         something kept, from the set the profile's dagger and cave are from.
+         Large, in the accent, and 4px nearer the words than the eyes are,
+         for the room the icon leaves around itself. -->
+    <BaseEmpty v-else>
+      <template #picture>
+        <UIcon name="game-icons:stabbed-note" class="size-28 -mb-1 text-primary" />
+      </template>
+
+      No bookmarks yet
+      <template #hint>
+        Bookmark a tweet to keep it here.
+      </template>
+    </BaseEmpty>
   </UContainer>
 </template>
