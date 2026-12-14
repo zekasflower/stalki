@@ -43,7 +43,8 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sor
 
   /*
    * Each tab's feed: what it has so far (null until its first page arrives),
-   * where its next page starts, and how a page is fetched and kept. The
+   * where its next page starts, whether it is empty because Twitter's search
+   * leaves the account out, and how a page is fetched and kept. The
    * timeline, the replies with what they answer, and the posts with photos
    * and videos. Each is listed and kept under the feed's key, and fetched for
    * the words searched for and the dates picked, if any.
@@ -52,6 +53,7 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sor
     tweets: {
       list: key => store.tweetsFor(key),
       cursor: key => store.nextCursorFor(key),
+      hidden: key => Boolean(store.timelines[key]?.hidden),
       fetch: (account, cursor) => (searched.value
         ? searchTweets(account.handle, { cursor, ...limits.value, ...ordering(account) })
         : fetchTweets(account.id, { cursor })),
@@ -60,12 +62,14 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sor
     replies: {
       list: key => store.repliesByFor(key),
       cursor: key => store.nextRepliesByCursorFor(key),
+      hidden: key => Boolean(store.repliesBy[key]?.hidden),
       fetch: (account, cursor) => fetchReplies(account.handle, { cursor, ...limits.value, ...ordering(account) }),
       append: (key, page) => store.appendRepliesBy(key, page),
     },
     media: {
       list: key => store.mediaFor(key),
       cursor: key => store.nextMediaCursorFor(key),
+      hidden: key => Boolean(store.media[key]?.hidden),
       fetch: (account, cursor) => fetchMedia(account.handle, { cursor, ...limits.value, ...ordering(account) }),
       append: (key, page) => store.appendMedia(key, page),
     },
@@ -73,6 +77,10 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sor
 
   /** What the open tab lists. */
   const feed = computed(() => FEEDS[tab.value].list(feedKey.value) ?? [])
+
+  // The open tab found nothing because Twitter's search leaves this account
+  // out, not because there is nothing (accountPage() in the API module).
+  const hiddenFromSearch = computed(() => FEEDS[tab.value].hidden(feedKey.value))
 
   /**
    * The list's entries: a tweet on its own, or the parts of a thread the
@@ -254,6 +262,7 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sor
     searched,
     FEEDS,
     feed,
+    hiddenFromSearch,
     feedGroups,
     loadingMore,
     loadMoreFailed,

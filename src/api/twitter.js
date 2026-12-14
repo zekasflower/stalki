@@ -567,6 +567,65 @@ async function wholeSlice(query, from, to) {
   return { raws }
 }
 
+/*
+ * Twitter's search leaves some accounts out: `from:` them finds nothing,
+ * whatever else is asked, though their profile and timeline are there to
+ * read. (An account whose posts Twitter marks as sensitive is one kind: it is
+ * dropped for everyone searching with the default settings.) The search is
+ * all there is for words, dates, another order, the replies and the media,
+ * so for such an account those find nothing, and that has to be told apart
+ * from an account that has nothing there.
+ *
+ * The handles (lowercased) the search has found something from. Only that is
+ * kept: now and then the search does answer for an account it leaves out, so
+ * one it didn't answer for is asked about again the next time.
+ */
+const searchFinds = new Set()
+
+/**
+ * True when the search finds nothing at all from `handle`: one lookup, of
+ * everything of theirs, reposts too. One that fails says nothing either way.
+ */
+async function hiddenFromSearch(handle) {
+  const key = handle.toLowerCase()
+  if (searchFinds.has(key)) return false
+
+  try {
+    const body = await search(`from:${handle} include:nativeretweets`)
+    if (!(body.tweets ?? []).some(Boolean)) return true
+
+    searchFinds.add(key)
+  } catch {
+    // Not known.
+  }
+
+  return false
+}
+
+/**
+ * One page of a search among `handle`'s tweets: searchPage(), for `from:`
+ * them with `filters` and the words searched for. When the first page finds
+ * nothing from an account that has tweeted (`count`), `hidden` says whether
+ * that is the search leaving the account out (see above).
+ */
+async function accountPage(handle, filters, { cursor, text, ...rest }) {
+  const key = handle.toLowerCase()
+  const first = !cursor && rest.count > 0
+
+  // Oldest first asks a dozen times over before it gives up on finding
+  // anything, so there it is found out first.
+  if (first && rest.order === 'oldest' && await hiddenFromSearch(handle)) {
+    return { raws: [], nextCursor: null, hidden: true }
+  }
+
+  const page = await searchPage(`from:${handle} ${filters}${narrowedTo({ text })}`, { cursor, ...rest })
+
+  if (page.raws.length) searchFinds.add(key)
+  else if (first && await hiddenFromSearch(handle)) page.hidden = true
+
+  return page
+}
+
 /**
  * One page of the account's tweets with the words searched for, from the
  * dates picked (see narrowedTo()), in the order picked (see searchPage()):
@@ -576,12 +635,13 @@ async function wholeSlice(query, from, to) {
  * their replies to other people, as the timeline has it.
  */
 export async function searchTweets(handle, { cursor, text, since, until, order, joined, count } = {}) {
-  const { raws, nextCursor } = await searchPage(
-    `from:${handle} (filter:self_threads OR -filter:replies)${narrowedTo({ text })}`,
-    { cursor, order, since, until, joined, count },
+  const { raws, nextCursor, hidden } = await accountPage(
+    handle,
+    '(filter:self_threads OR -filter:replies)',
+    { cursor, text, order, since, until, joined, count },
   )
 
-  return { tweets: raws.map(raw => normalizeTweet(raw)).filter(Boolean), nextCursor }
+  return { tweets: raws.map(raw => normalizeTweet(raw)).filter(Boolean), nextCursor, hidden }
 }
 
 /**
@@ -596,12 +656,13 @@ export async function searchTweets(handle, { cursor, text, since, until, order, 
  * for, so a profile that is only looked at doesn't pay for it.
  */
 export async function fetchMedia(handle, { cursor, text, since, until, order, joined, count } = {}) {
-  const { raws, nextCursor } = await searchPage(
-    `from:${handle} filter:media -filter:retweets -filter:replies${narrowedTo({ text })}`,
-    { cursor, order, since, until, joined, count },
+  const { raws, nextCursor, hidden } = await accountPage(
+    handle,
+    'filter:media -filter:retweets -filter:replies',
+    { cursor, text, order, since, until, joined, count },
   )
 
-  return { tweets: raws.map(raw => normalizeTweet(raw)).filter(Boolean), nextCursor }
+  return { tweets: raws.map(raw => normalizeTweet(raw)).filter(Boolean), nextCursor, hidden }
 }
 
 // Far more than the endpoint sends at once, so only a malformed payload (one
@@ -631,9 +692,10 @@ const THREAD_MAX = 100
  * words, and can be older.
  */
 export async function fetchReplies(handle, { cursor, text, since, until, order, joined, count } = {}) {
-  const { raws, nextCursor } = await searchPage(
-    `from:${handle} filter:replies${narrowedTo({ text })}`,
-    { cursor, order, since, until, joined, count },
+  const { raws, nextCursor, hidden } = await accountPage(
+    handle,
+    'filter:replies',
+    { cursor, text, order, since, until, joined, count },
   )
 
   const replies = raws.filter(raw => raw.inReplyToId)
@@ -684,7 +746,7 @@ export async function fetchReplies(handle, { cursor, text, since, until, order, 
     })
     .filter(Boolean)
 
-  return { tweets, nextCursor }
+  return { tweets, nextCursor, hidden }
 }
 
 /**

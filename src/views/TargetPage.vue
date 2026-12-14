@@ -111,6 +111,7 @@ const {
   searched,
   FEEDS,
   feed,
+  hiddenFromSearch,
   feedGroups,
   loadingMore,
   loadMoreFailed,
@@ -196,6 +197,10 @@ const feedNote = computed(() => {
 
   // Until the feed's first page is in, the shimmer stands there instead.
   const nothing = FEEDS[tab.value].list(feedKey.value)?.length === 0
+
+  // Twitter's search leaves this account out, and the search is all there
+  // is for words, dates, another order, the replies and the media.
+  if (nothing && hiddenFromSearch.value) return 'Twitter hides this account from search'
 
   if (limits.value) {
     if (!nothing) return ''

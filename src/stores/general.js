@@ -10,8 +10,13 @@ import { useTargetsStore } from './targets'
  * anything seen before is dropped rather than rendered twice. A page that
  * adds nothing at all is treated as the end: paging on from there would only
  * spend requests on more of the same.
+ *
+ * `hidden` comes with a search's first page that found nothing because
+ * Twitter's search leaves the account out (accountPage() in the API module),
+ * and is kept with the feed, so the page can say that instead of "No tweets
+ * found".
  */
-function addPage(feeds, handle, { tweets, nextCursor }) {
+function addPage(feeds, handle, { tweets, nextCursor, hidden }) {
   const key = handle.toLowerCase()
   const current = feeds[key] ?? { tweets: [], nextCursor: null }
   const seen = new Set(current.tweets.map(tweet => tweet.id))
@@ -20,6 +25,7 @@ function addPage(feeds, handle, { tweets, nextCursor }) {
   feeds[key] = {
     tweets: [...current.tweets, ...fresh],
     nextCursor: fresh.length ? nextCursor : null,
+    ...(hidden || current.hidden ? { hidden: true } : {}),
   }
 }
 
@@ -37,7 +43,7 @@ function addPage(feeds, handle, { tweets, nextCursor }) {
  * again in a later one's `above`. The later one, with the whole chain, then
  * takes the earlier one's place.
  */
-function addRepliesPage(feeds, handle, { tweets, nextCursor }) {
+function addRepliesPage(feeds, handle, { tweets, nextCursor, hidden }) {
   const key = handle.toLowerCase()
   const current = feeds[key] ?? { tweets: [], nextCursor: null }
 
@@ -75,6 +81,7 @@ function addRepliesPage(feeds, handle, { tweets, nextCursor }) {
   addPage(feeds, handle, {
     tweets: tweets.filter(tweet => !rest.has(tweet.id) && !placed.has(tweet)),
     nextCursor,
+    hidden,
   })
 
   // A page that only carried chains on still got somewhere: it isn't the end.
