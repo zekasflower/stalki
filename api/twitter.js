@@ -49,6 +49,21 @@ const IDS_MOST = 100
 const STORE_URL = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL
 const STORE_TOKEN = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN
 
+// The store answers in well under a second. One that hangs counts as one
+// that can't be reached, rather than holding the lookup up.
+const STORE_MS = 3000
+
+/*
+ * The service answers within a second or two, but now and then a request
+ * from here never gets through to it: the connection hangs, and ten seconds
+ * later the lookup has failed, for a profile that loads fine a moment after.
+ * So a try gets this long, the answer's body included, and one that didn't
+ * get through gets another on a new connection. An answer from the service
+ * is passed on whatever it says: only silence is tried again.
+ */
+const TRY_MS = 8000
+const TRIES = 2
+
 let warned = false
 
 /**
@@ -83,6 +98,7 @@ async function overCap(request) {
         ['INCR', key],
         ['EXPIRE', key, CAPS[index].seconds],
       ])),
+      signal: AbortSignal.timeout(STORE_MS),
     })
 
     if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
@@ -100,6 +116,33 @@ async function overCap(request) {
   } catch (error) {
     console.warn(`[stalki] The lookup cap's store didn't answer (${error.message}), so this lookup wasn't counted.`)
     return null
+  }
+}
+
+/**
+ * Asks the service for `url`, a second time if the first didn't get through
+ * (see TRIES). The answer comes back read: its status, type and text. Why a
+ * try failed goes to the host's log, where nothing else says.
+ */
+async function ask(url, key, endpoint) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const answer = await fetch(url, {
+        headers: { 'X-API-Key': key },
+        signal: AbortSignal.timeout(TRY_MS),
+      })
+
+      return {
+        status: answer.status,
+        type: answer.headers.get('content-type') ?? 'application/json',
+        text: await answer.text(),
+      }
+    } catch (error) {
+      const why = error?.cause?.code ?? error?.cause?.name ?? error?.name ?? 'unknown'
+      console.warn(`[stalki] The lookup service didn't answer ${endpoint} (${why}), try ${attempt} of ${TRIES}.`)
+
+      if (attempt === TRIES) throw error
+    }
   }
 }
 
@@ -157,15 +200,15 @@ export default async function handler(request, response) {
   let answer
 
   try {
-    answer = await fetch(url, { headers: { 'X-API-Key': key } })
+    answer = await ask(url, key, endpoint)
   } catch {
     return response.status(502).json({ status: 'error', msg: 'Could not reach the lookup service.' })
   }
 
   // Passed on as it came, status and all: the app reads both.
   response.status(answer.status)
-  response.setHeader('Content-Type', answer.headers.get('content-type') ?? 'application/json')
+  response.setHeader('Content-Type', answer.type)
   response.setHeader('Cache-Control', 'no-store')
 
-  return response.send(await answer.text())
+  return response.send(answer.text)
 }
