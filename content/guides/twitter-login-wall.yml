@@ -1,0 +1,29 @@
+order: 9
+label: Why Twitter asks you to log in
+title: Why Does Twitter Make Me Log In to See Tweets? | Stalki
+description: Twitter puts a sign-in prompt in front of profiles and posts for logged-out visitors. Here’s why, and the fastest way to read public posts without an account.
+h1: Why Twitter asks you to log in to see tweets
+answer: In mid-2023 Twitter began requiring visitors to log in to see tweets, saying it was a measure against data scraping. It later eased the block, but logged-out visitors still hit sign-in prompts on profiles and long threads. To read public posts without signing up, look the account up on Stalki.
+image:
+  src: /guides/grid.webp
+  alt: NASA’s tweets on Stalki in the grid view, with no sign-in prompt
+  width: 1016
+  height: 635
+sections:
+  - title: Your options
+    ordered: true
+    items:
+      - lead: Make a Twitter account.
+        text: Free, but it needs an email or phone number and fills your feed with recommendations.
+      - lead: Install a browser extension that hides the prompt.
+        text: These tend to break whenever Twitter changes its pages.
+      - lead: Use Stalki.
+        text: No sign-in, and the grid and oldest-first sort make it faster than scrolling Twitter even when you are logged in.
+faq:
+  - q: Why does the prompt appear after a few posts?
+    a: Twitter limits how much logged-out visitors can see so that more of them sign up.
+  - q: Does Stalki need my Twitter password?
+    a: No. Never type your Twitter password into a third-party site.
+related:
+  - view-twitter-without-account
+  - see-someones-first-tweet

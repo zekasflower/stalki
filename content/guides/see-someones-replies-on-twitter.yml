@@ -1,0 +1,33 @@
+order: 4
+label: See someone’s replies
+title: See Someone’s Replies on Twitter | Stalki
+description: See what a public Twitter account replied to, laid out in a grid so you can scan dozens of replies at once. No Twitter account needed.
+h1: How to see someone’s replies on Twitter
+answer: On Twitter, a person’s replies sit under the Replies tab of their profile, one long column. Stalki shows a public account’s replies in a grid, so you can scan dozens at once without a Twitter account.
+image:
+  src: /guides/replies-grid.webp
+  alt: NASA’s replies on Stalki in the grid view
+  width: 1016
+  height: 635
+steps:
+  - Type the handle into the box above.
+  - Press Let’s Stalk.
+  - Open Replies, then press Grid.
+sections:
+  - title: Replies versus mentions
+    items:
+      - text: A reply is a post the person wrote in response to another post. A mention is any post that tags their handle, written by anyone. Stalki shows the person’s own replies.
+  - title: Replies you won’t see
+    items:
+      - text: Replies to protected accounts, replies the person deleted, and replies from suspended accounts.
+faq:
+  - q: Will they be notified?
+    a: No. Viewing replies sends no notification.
+  - q: Can I see replies from a private account?
+    a: No.
+  - q: Can I see their tweets and media too?
+    a: Yes, switch views from the same page.
+related:
+  - view-twitter-without-account
+  - twitter-profile-oldest-first
+  - twitter-media-gallery

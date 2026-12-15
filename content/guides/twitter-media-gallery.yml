@@ -1,0 +1,27 @@
+order: 5
+label: See an account’s media as a gallery
+title: See All of an Account’s Twitter Photos and Videos | Stalki
+description: Swipe through every photo and video a public Twitter account posted, like your phone’s gallery. No Twitter account, no extension, no opening posts one by one.
+h1: See a Twitter account’s photos and videos as a gallery
+answer: Twitter keeps an account’s photos and videos in the Media tab of their profile. Stalki opens the same media as a gallery you swipe through like your phone’s photo app, without a Twitter account or a browser extension.
+image:
+  src: /guides/gallery.webp
+  alt: A photo from NASA open in Stalki’s gallery, with the rest of the account’s media in a strip above it
+  width: 1024
+  height: 640
+steps:
+  - Type the handle into the box above.
+  - Press Let’s Stalk.
+  - Open Media.
+  - Tap any photo and swipe.
+faq:
+  - q: Does it include videos?
+    a: Yes, all of the account’s media is in the gallery.
+  - q: Can I download them?
+    a: Yes, one at a time. They still belong to the people who posted them.
+  - q: Why are some posts missing?
+    a: Posts that were deleted, or that Twitter removed, don’t appear.
+related:
+  - view-twitter-without-account
+  - see-someones-first-tweet
+  - see-someones-replies-on-twitter

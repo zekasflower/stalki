@@ -1,5 +1,6 @@
 <script setup>
-import { onBeforeUnmount, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
+import { useHead } from '@unhead/vue'
 
 import { vShimmer } from '@/directives/shimmer'
 import { useTargetsStore } from '@/stores/targets'
@@ -35,11 +36,8 @@ function toggle(target, index) {
 }
 
 // The tab reads as a profile's does, with this page's name in place of the
-// account's (see TargetPage), and goes back to just the site's name after.
-const SITE_NAME = 'Stalki'
-
-document.title = `Targets / ${SITE_NAME}`
-onBeforeUnmount(() => { document.title = SITE_NAME })
+// account's (see TargetPage).
+useHead({ title: 'Targets / Stalki' })
 </script>
 
 <template>

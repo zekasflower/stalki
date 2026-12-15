@@ -1,0 +1,5 @@
+User-agent: *
+# A crawler that runs the app would spend lookups on every profile it found.
+Disallow: /api/
+
+Sitemap: https://stalki.app/sitemap.xml

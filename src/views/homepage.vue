@@ -3,6 +3,16 @@
   desktop design's. Between, from tablets (md) up, they're a tenth smaller:
   they read a bit big at 1280px, and a tablet's shouldn't be any bigger.
 -->
+<script setup>
+import { usePageMeta } from '@/composables/usePageMeta'
+
+usePageMeta({
+  title: 'Stalki: View Any Twitter Account Without Logging In, Oldest First',
+  description: 'Type a Twitter handle, press Let’s Stalk, and we bring back everything they’ve posted: tweets, replies, media and the numbers.',
+  path: () => '/',
+})
+</script>
+
 <template>
   <div class="flex-1 flex flex-col items-center px-4 md:px-8 pt-24 md:pt-[16vh] 2xl:pt-[18vh]">
     <!-- The field's width. A phone's spans the screen, up to a tablet's. -->

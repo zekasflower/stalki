@@ -1,0 +1,36 @@
+order: 2
+label: See someone’s first tweet
+title: See Someone’s First Tweet on Twitter | Stalki
+description: "Twitter won’t sort a profile oldest first. Stalki will: type a handle, sort oldest first, and for most accounts the very first tweet is at the top in seconds."
+h1: How to see someone’s first tweet
+answer: Twitter shows a profile newest first with no option to flip it, so reaching someone’s earliest tweets means endless scrolling or guessing dates in search. On Stalki, type the handle, press Let’s Stalk and sort oldest first. For most accounts, their very first tweet is at the top, however long ago they posted it.
+image:
+  src: /guides/oldest-first.webp
+  alt: The Sort by menu on Stalki set to Oldest, with NASA’s earliest tweets, from December 2007, at the top
+  width: 1016
+  height: 635
+steps:
+  - Type the handle into the box above.
+  - Press Let’s Stalk.
+  - Open Sort by and pick Oldest.
+sections:
+  - title: Other ways, and why they’re slower
+    ordered: true
+    items:
+      - lead: Scroll to the bottom on Twitter.
+        text: Long scrolls stall, and people report Twitter stops loading a profile at around 3,200 tweets, so for active accounts you may never reach the first one. For most accounts, Stalki goes all the way back.
+      - lead: Twitter’s advanced search with a date range.
+        text: Works, but you have to guess dates and narrow down by hand.
+      - lead: Export with a paid analytics tool.
+        text: Then sort the file by date in a spreadsheet.
+faq:
+  - q: Can I see a private account’s first tweet?
+    a: No.
+  - q: Do deleted tweets show?
+    a: No. Once someone deletes a tweet, it’s gone for every viewer.
+  - q: Can I go back to newest first?
+    a: Yes, switch the sort back.
+related:
+  - twitter-profile-oldest-first
+  - view-twitter-without-account
+  - see-someones-replies-on-twitter

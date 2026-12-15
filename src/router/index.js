@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
 import * as v from 'valibot'
 
 import { accountSchema } from '@/utils/handle'
@@ -36,6 +36,13 @@ function checkHandle(to) {
   if (result.output !== to.params.username) {
     return { name: to.name, params: { ...to.params, username: result.output }, replace: true }
   }
+}
+
+/** The same for a word at the root that isn't one of the guides. */
+async function checkGuide(to) {
+  const { guideFor } = await import('@/guides')
+
+  if (!guideFor(to.params.slug)) return notFound(to)
 }
 
 // One component for both, so moving between a profile's feed and one of its
@@ -77,6 +84,16 @@ const routes = [
     component: () => import('@/views/BookmarksPage.vue'),
   },
 
+  // The guides, at the root: /see-someones-first-tweet. Which ones there are
+  // is checked below, against the files in content/guides. The addresses
+  // above win over this one, and scripts/guides.js keeps a guide from being
+  // called any of them.
+  {
+    path: '/:slug([a-z0-9-]+)',
+    name: 'guide',
+    component: () => import('@/views/SearchPage.vue'),
+  },
+
   // Any other address.
   {
     path: '/:pathMatch(.*)*',
@@ -86,7 +103,9 @@ const routes = [
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
+  // Where the guides are written out (src/entry-server.js) there is no
+  // address bar.
+  history: import.meta.env.SSR ? createMemoryHistory() : createWebHistory(),
   routes,
   // Back and forward return to where the page was; anywhere new starts at
   // the top.
@@ -100,6 +119,7 @@ const router = createRouter({
 // placed on the route itself.
 router.beforeEach((to) => {
   if (to.name === 'target' || to.name === 'tweet') return checkHandle(to)
+  if (to.name === 'guide') return checkGuide(to)
 })
 
 // The address last loaded in full for a missing page file, so one that is

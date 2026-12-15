@@ -1,0 +1,33 @@
+order: 3
+label: Read a profile from oldest to newest
+title: Read a Twitter Profile From the Beginning | Stalki
+description: Read any public Twitter account in the order it was written, oldest to newest, in a grid that shows many tweets at once. No Twitter account needed.
+h1: How to read a Twitter profile from oldest to newest
+answer: "Twitter has no oldest-to-newest option for profiles. Stalki adds one: sort oldest first and read an account in the order it was written, for most accounts starting from their very first tweet, laid out in a grid so you take in many tweets at a glance."
+image:
+  src: /guides/oldest-first-grid.webp
+  alt: NASA’s earliest tweets on Stalki in a grid, oldest first, each with its date
+  width: 1016
+  height: 635
+steps:
+  - Type the handle into the box above.
+  - Press Let’s Stalk.
+  - Open Sort by and pick Oldest.
+  - Press Grid and scroll forward in time.
+sections:
+  - title: When reading in order helps
+    items:
+      - text: Catching up on an account before you follow it.
+      - text: Following a project, a build or a story someone told over months of tweets.
+      - text: Seeing how someone’s views or work changed over time.
+faq:
+  - q: Does Twitter let me do this?
+    a: No. Twitter only shows profiles newest first.
+  - q: Why a grid instead of a list?
+    a: A grid shows several tweets per screen, so reading years of posts takes far less scrolling.
+  - q: Can I see a private account?
+    a: No.
+related:
+  - see-someones-first-tweet
+  - view-twitter-without-account
+  - see-someones-replies-on-twitter

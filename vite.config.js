@@ -2,6 +2,8 @@ import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 
+import { guides } from './scripts/guides.js'
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // Loaded with an empty prefix so non-VITE_ variables come through too. These
@@ -17,6 +19,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      guides(),
       ui({
         // The icons that aren't Lucide's are built into the bundle from
         // the installed @iconify-json/game-icons, rather than fetched from
@@ -48,6 +51,9 @@ export default defineConfig(({ mode }) => {
       })
     ],
     resolve: { alias: { '@': '/src' } },
+    // For the pages written out at build time (scripts/prerender.js): Nuxt
+    // UI's components come as .vue files, which Node can't read by itself.
+    ssr: { noExternal: true },
     server: {
       proxy: {
         // twitterapi.io sends no CORS headers, so the browser cannot call it

@@ -1,0 +1,28 @@
+order: 1
+label: View Twitter without an account
+title: View Twitter Without an Account | Stalki
+description: "The fastest way through a public Twitter account: type a handle and see their tweets, replies and media in a grid, newest or oldest first. No Twitter account."
+h1: How to view Twitter without an account
+answer: Twitter often stops logged-out visitors with a sign-in prompt before they can scroll far. On Stalki you type a public handle, press Let’s Stalk, and get their tweets, replies and media in a grid, so you can go through an account in minutes instead of post by post.
+image:
+  src: /guides/grid.webp
+  alt: NASA’s tweets on Stalki in the grid view, several to a row
+  width: 1016
+  height: 635
+steps:
+  - Type the account’s handle into the box above.
+  - Press Let’s Stalk.
+  - Press Grid, then switch between tweets, replies and media, or sort oldest first to start from the beginning.
+faq:
+  - q: Do I need a Twitter account?
+    a: No. Type a handle and press Let’s Stalk.
+  - q: Why a grid?
+    a: You see many posts at once, so skimming an account takes a fraction of the time Twitter’s single column does.
+  - q: Can I see a private account?
+    a: No. Protected posts are visible only to followers the owner approved.
+  - q: Will the person know I looked?
+    a: No. Twitter doesn’t show anyone who viewed their profile, and Stalki never follows, likes or replies.
+related:
+  - see-someones-first-tweet
+  - twitter-profile-oldest-first
+  - twitter-media-gallery

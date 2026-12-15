@@ -1,18 +1,14 @@
 import './css/style.css'
 
-import { createApp } from 'vue'
-import { createPinia } from 'pinia'
-import ui from '@nuxt/ui/vue-plugin'
-
-import App from './App.vue'
+import { createStalki } from './app'
 import router from './router'
 
-const app = createApp(App)
-const pinia = createPinia()
+const app = createStalki()
+const root = document.querySelector('#app')
 
-/* Nuxt UI */
-app.use(ui)
-app.use(pinia)
-app.use(router)
+// The homepage and the guides arrive already written out
+// (scripts/prerender.js). Mounting clears what's there, so the app waits until
+// it can draw the same page in its place, and nothing blinks.
+if (root.firstElementChild) await router.isReady()
 
-app.mount('#app')
+app.mount(root)

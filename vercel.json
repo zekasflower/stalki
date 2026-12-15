@@ -1,7 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "yarn build",
   "rewrites": [
     { "source": "/api/twitter/:endpoint*", "destination": "/api/twitter?endpoint=:endpoint*" },
-    { "source": "/((?!api/|_vercel/|assets/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|_vercel/|assets/).*)", "destination": "/app.html" }
   ]
 }

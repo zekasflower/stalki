@@ -7,8 +7,9 @@ const view = ref('list')
 </script>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch, watchEffect } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useHead } from '@unhead/vue'
 
 import { useAllMedia } from '@/composables/useAllMedia'
 import { useDateRange } from '@/composables/useDateRange'
@@ -37,11 +38,10 @@ const { profile, tweets, pinned, status, tryAgain } = useProfileLoader(username,
 // The tab reads the way Twitter's does, "Name (@handle) / Twitter" on a
 // profile and 'Name on Twitter: "text" / Twitter' on a tweet, with this
 // site's name at the end and "Twitter" where it names itself. Until
-// the profile is here, and once the page is left, it's just the site's name
-// (as in index.html).
+// the profile is here it's just the site's name (as in App.vue).
 const SITE_NAME = 'Stalki'
 
-watchEffect(() => {
+const title = computed(() => {
   const account = profile.value
   const tweet = tweetId.value ? store.tweetFor(tweetId.value) : null
 
@@ -49,16 +49,15 @@ watchEffect(() => {
     const text = tweet.parts.map(part => part.text).join('')
     const name = tweet.author.name || `@${tweet.author.handle}`
 
-    document.title = `${name} on Twitter${text ? `: "${text}"` : ''} / ${SITE_NAME}`
-    return
+    return `${name} on Twitter${text ? `: "${text}"` : ''} / ${SITE_NAME}`
   }
 
-  document.title = account
+  return account
     ? `${account.name || account.handle} (@${account.handle}) / ${SITE_NAME}`
     : SITE_NAME
 })
 
-onBeforeUnmount(() => { document.title = SITE_NAME })
+useHead({ title })
 
 // Tweets, Replies or Media. Every profile opens on its tweets, as on X.
 const tab = ref('tweets')

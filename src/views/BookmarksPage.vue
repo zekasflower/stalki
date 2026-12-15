@@ -1,5 +1,6 @@
 <script setup>
-import { onBeforeUnmount, ref } from 'vue'
+import { ref } from 'vue'
+import { useHead } from '@unhead/vue'
 
 import { useBookmarksStore } from '@/stores/bookmarks'
 
@@ -12,10 +13,7 @@ const bookmarks = useBookmarksStore()
 const shown = ref([...bookmarks.list])
 
 // The tab reads as the Targets page's does.
-const SITE_NAME = 'Stalki'
-
-document.title = `Bookmarks / ${SITE_NAME}`
-onBeforeUnmount(() => { document.title = SITE_NAME })
+useHead({ title: 'Bookmarks / Stalki' })
 </script>
 
 <template>

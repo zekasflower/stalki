@@ -4,6 +4,10 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 
+// Not while a page is being written out (src/entry-server.js): the viewer
+// asks about the screen as it is set up, and there is none.
+const inBrowser = !import.meta.env.SSR
+
 // On a phone, a profile's tabs take the top of the screen once it has
 // scrolled away (TargetPage), so there the header leaves with the profile.
 // A tweet's page has no tabs on a phone, so its header stays.
@@ -68,7 +72,7 @@ const leavesOnPhones = computed(() => route.name === 'target')
     <RouterView />
 
     <!-- Opened by whichever tweet's media is clicked (useMediaViewer). -->
-    <MediaViewer />
+    <MediaViewer v-if="inBrowser" />
 
     <!-- Over everything while a click waits on a lookup (useBusy). -->
     <BusyOverlay />
