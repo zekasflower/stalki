@@ -1,9 +1,9 @@
 <script setup>
 import { computed, useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
 
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMediaViewer } from '@/composables/useMediaViewer'
+import { useViewerAddress } from '@/composables/useViewerAddress'
 import { useViewerDismiss } from '@/composables/useViewerDismiss'
 import { useViewerDownload } from '@/composables/useViewerDownload'
 import { useViewerPaging } from '@/composables/useViewerPaging'
@@ -101,10 +101,9 @@ watch(open, (isOpen, _, onCleanup) => {
   onCleanup(() => window.removeEventListener('keydown', onKeydown))
 })
 
-// It shows what the page behind it has, so it goes when that page does
-// (Back, say).
-const route = useRoute()
-watch(() => route.fullPath, () => { open.value = false })
+// Where it is open goes in the page's address, and the address opens it. It
+// goes when the address says nothing of it any more (Back, say).
+useViewerAddress()
 
 // It opens with the focus on itself, not on the first thumbnail, where Enter
 // or the space bar would jump to that one.

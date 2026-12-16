@@ -233,6 +233,11 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sor
   // all along: the observer saw no change to report.
   watch(() => FEEDS[tab.value].list(feedKey.value), () => recheckEnd())
 
+  // Opened straight on another tab, search or order, by a link or a reload,
+  // the feed asks for its own first page, which takes the account: until that
+  // was here there was nothing to ask for.
+  watch(() => profile.value?.id, () => recheckEnd())
+
   // The feed column only exists while the page is ready, and is built anew
   // each time it comes back, so the observer watches whichever sentinel is on
   // the page. It is built again for the other layout too, which starts at a

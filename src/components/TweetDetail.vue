@@ -1,9 +1,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { fetchConversation, fetchTweet } from '@/api/twitter'
 import { useGeneralStore } from '@/stores/general'
+import { feedQuery } from '@/utils/feedQuery'
 import { once } from '@/utils/once'
 import { variantFor } from '@/utils/tweet'
 
@@ -13,6 +14,7 @@ const props = defineProps({
   handle: { type: String, required: true },
 })
 
+const route = useRoute()
 const router = useRouter()
 const store = useGeneralStore()
 
@@ -102,13 +104,14 @@ const hasMoreReplies = computed(() => Boolean(
 
 /**
  * Back to the profile. Arriving from it, this steps back in history, so the
- * feed opens where it was left. Otherwise it goes to the top of the feed.
+ * feed opens where it was left. Otherwise it goes to the top of the feed,
+ * shown as the address here has it.
  */
 function goBack() {
-  const profile = { name: 'target', params: { username: props.handle } }
+  const profile = { name: 'target', params: { username: props.handle }, query: feedQuery(route.query) }
   const back = window.history.state?.back
 
-  if (back && back.toLowerCase() === router.resolve(profile).fullPath.toLowerCase()) {
+  if (back && router.resolve(back).path.toLowerCase() === router.resolve(profile).path.toLowerCase()) {
     router.back()
   } else {
     router.push(profile)

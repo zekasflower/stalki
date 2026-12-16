@@ -10,7 +10,7 @@ import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { useBookmarksStore } from '@/stores/bookmarks'
 import { isRtl } from '@/utils/direction'
 import { compactNumber, tweetDate } from '@/utils/format'
-import { tweetPagePath } from '@/utils/tweet'
+import { tweetPagePath, tweetPageTo } from '@/utils/tweet'
 
 const props = defineProps({
   tweet: { type: Object, required: true },
@@ -116,12 +116,12 @@ const stats = computed(() => [
  * its author's.
  */
 const route = useRoute()
-const pagePath = computed(() => tweetPagePath(route, props.tweet))
-const ownLink = computed(() => new URL(pagePath.value, window.location.origin).href)
+const page = computed(() => tweetPageTo(route, props.tweet))
+const ownLink = computed(() => new URL(tweetPagePath(route, props.tweet), window.location.origin).href)
 
 // Anywhere on it opens the page too, except on the page itself.
 const opensPage = computed(() => String(route.params.tweetId ?? '') !== String(props.tweet.id))
-const openOnClick = useOpenOnClick(pagePath, opensPage)
+const openOnClick = useOpenOnClick(page, opensPage)
 
 const { copied, copy: copyLink } = useCopyLink(ownLink)
 
@@ -337,7 +337,7 @@ function openMedia(item) {
             <span class="text-muted" dir="ltr">
               @{{ tweet.author.handle }}
               <span :class="split?.dateInLine">
-                · <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
+                · <RouterLink :to="page" class="hover:underline">{{ posted }}</RouterLink>
               </span>
             </span>
           </p>
@@ -346,7 +346,7 @@ function openMedia(item) {
         <!-- Like X's timestamp, the date opens the tweet's page. -->
         <RouterLink
           v-if="!showsAuthor || split"
-          :to="pagePath"
+          :to="page"
           class="text-xs text-muted hover:underline"
           :class="split?.dateBelow"
         >
@@ -369,7 +369,7 @@ function openMedia(item) {
               size="xs"
               :icon="stat.icon"
               :label="stat.value ? compactNumber(stat.value) : undefined"
-              :to="pagePath"
+              :to="page"
               :aria-label="stat.value ? `${compactNumber(stat.value)} replies` : 'Replies'"
               :ui="{
                 base: 'p-0.5 text-muted'

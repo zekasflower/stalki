@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import * as v from 'valibot'
 
 import { fetchProfile } from '@/api/twitter'
+import { feedQuery } from '@/utils/feedQuery'
 import { accountSchema } from '@/utils/handle'
 import { useBusy } from '@/composables/useBusy'
 import { useStalkGuard } from '@/composables/useStalkGuard'
@@ -60,8 +61,11 @@ function failureMessage(code, handle) {
   return 'Couldn’t reach Twitter. Try again.'
 }
 
+/** The profile already open stays as it is shown; another starts afresh. */
 function goToTarget(username) {
-  return router.push({ name: 'target', params: { username } })
+  const isOpen = String(route.params.username ?? '').toLowerCase() === username.toLowerCase()
+
+  return router.push({ name: 'target', params: { username }, query: isOpen ? feedQuery(route.query) : {} })
 }
 
 // Where the homepage's button leads with nothing typed: the account of

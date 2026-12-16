@@ -34,7 +34,13 @@ function checkHandle(to) {
   if (!result.success) return notFound(to)
 
   if (result.output !== to.params.username) {
-    return { name: to.name, params: { ...to.params, username: result.output }, replace: true }
+    return {
+      name: to.name,
+      params: { ...to.params, username: result.output },
+      query: to.query,
+      hash: to.hash,
+      replace: true,
+    }
   }
 }
 
@@ -55,6 +61,8 @@ const routes = [
     component: () => import('@/views/homepage.vue'),
   },
 
+  // How its feed is shown is in the query: utils/feedQuery has the keys, and
+  // useViewerAddress the viewer's.
   {
     path: '/target/:username',
     name: 'target',
@@ -108,9 +116,12 @@ const router = createRouter({
   history: import.meta.env.SSR ? createMemoryHistory() : createWebHistory(),
   routes,
   // Back and forward return to where the page was; anywhere new starts at
-  // the top.
+  // the top. The same page with another query is still that page, shown
+  // another way, and sees to its own place (TargetPage).
   scrollBehavior(to, from, savedPosition) {
-    return savedPosition || { top: 0 }
+    if (savedPosition) return savedPosition
+
+    return to.path === from.path ? false : { top: 0 }
   },
 })
 

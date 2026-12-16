@@ -8,7 +8,7 @@ import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { vShimmer } from '@/directives/shimmer'
 import { useBookmarksStore } from '@/stores/bookmarks'
 import { tweetDate } from '@/utils/format'
-import { tweetPagePath } from '@/utils/tweet'
+import { tweetPagePath, tweetPageTo } from '@/utils/tweet'
 
 const props = defineProps({
   /** The tweet to show: for a repost, the one reposted. */
@@ -57,12 +57,12 @@ const emit = defineEmits(['open-media'])
 // The tweet's page, opened from the date and placed as in the list
 // (BaseTweet), whose link button copies its full address as there.
 const route = useRoute()
-const pagePath = computed(() => tweetPagePath(route, props.tweet))
-const ownLink = computed(() => new URL(pagePath.value, window.location.origin).href)
+const page = computed(() => tweetPageTo(route, props.tweet))
+const ownLink = computed(() => new URL(tweetPagePath(route, props.tweet), window.location.origin).href)
 const { copied, copy: copyLink } = useCopyLink(ownLink)
 
 // So does anywhere on the card its parts leave free, as in the list.
-const openOnClick = useOpenOnClick(pagePath)
+const openOnClick = useOpenOnClick(page)
 </script>
 
 <!-- A tweet in the grid view: its date and three of the list's buttons over a
@@ -86,7 +86,7 @@ const openOnClick = useOpenOnClick(pagePath)
           role="img"
           :aria-label="badge.label"
         />
-        <RouterLink :to="pagePath" class="text-xs text-muted truncate hover:underline">
+        <RouterLink :to="page" class="text-xs text-muted truncate hover:underline">
           {{ posted }}
         </RouterLink>
       </div>

@@ -461,9 +461,12 @@ const X_BEGAN = Date.UTC(2006, 2, 21)
 const SLICE_AIM = PAGE_SIZE
 const SLICE_PAGES = 3
 const SLICE_MOST_PAGES = 10
-// How many slices one page of the feed may ask for while finding nothing
-// (each empty one four times as long as the last), or finding too much.
-const SLICE_TRIES = 12
+// How many slices one page of the feed may ask for while finding nothing, or
+// finding too much. Closing in takes about a dozen at worst (oldestPage()),
+// so running out means something is wrong, not that there is nothing.
+const SLICE_TRIES = 24
+// How many pages of Top may be asked for while none of it is in the dates.
+const TOP_TRIES = 3
 
 const seconds = moment => Math.floor(moment / 1000)
 
@@ -478,9 +481,31 @@ const seconds = moment => Math.floor(moment / 1000)
 async function searchPage(query, { cursor, order, since, until, joined, count }) {
   if (order === 'oldest') return oldestPage(query, cursor, { since, until, joined, count })
 
-  const body = await search(`${query}${narrowedTo({ since, until })}`, cursor, order === 'popular' ? 'Top' : 'Latest')
+  const narrowed = `${query}${narrowedTo({ since, until })}`
 
-  return { raws: (body.tweets ?? []).filter(Boolean), nextCursor: nextCursorOf(body, cursor) }
+  if (order !== 'popular') {
+    const body = await search(narrowed, cursor)
+    return { raws: (body.tweets ?? []).filter(Boolean), nextCursor: nextCursorOf(body, cursor) }
+  }
+
+  // Top now and then puts a few of the latest tweets in with the rest,
+  // whatever the dates. Those go, and a page with nothing else in it isn't
+  // the end: the next one is asked for.
+  const inside = ({ createdAt }) => {
+    const moment = Date.parse(createdAt)
+    return !(moment < (since ?? -Infinity) || moment >= (until ?? Infinity))
+  }
+
+  for (let tries = 1; ; tries++) {
+    const body = await search(narrowed, cursor, 'Top')
+    const all = (body.tweets ?? []).filter(Boolean)
+    const raws = all.filter(inside)
+    const nextCursor = nextCursorOf(body, cursor)
+
+    if (raws.length || !all.length || !nextCursor || tries === TOP_TRIES) return { raws, nextCursor }
+
+    cursor = nextCursor
+  }
 }
 
 /**
@@ -491,6 +516,11 @@ async function searchPage(query, { cursor, order, since, until, joined, count })
  * next is four times as long; one with too much for a few pages is cut
  * smaller; and each is sized after the last to hold about a page.
  *
+ * An account can be silent for years and then post by the dozen a day, so a
+ * slice that found too much also marks how far there is to look: the ones
+ * after it stop at least halfway there. Each then rules out half of what is
+ * left, or more, whichever way it goes.
+ *
  * The cursor is the walk's own: where the next slice starts, and how long it
  * is.
  */
@@ -499,20 +529,26 @@ async function oldestPage(query, cursor, { since, until, joined, count }) {
   const start = since ?? (Date.parse(joined) || X_BEGAN)
   let from = cursor?.from ?? start
   let span = cursor?.span ?? firstSpan(start, end, count)
+  // The end of the last slice with too much in it.
+  let tooFar = Infinity
 
   for (let tries = 0; tries < SLICE_TRIES && from < end; tries++) {
     const to = Math.min(from + span, end)
     const slice = await wholeSlice(`${query} since_time:${seconds(from)} until_time:${seconds(to)}`, from, to)
 
     if (slice.perMs) {
-      // Too many for one slice: as long as holds about a page at that rate.
-      span = Math.max(SLICE_AIM / slice.perMs, HOUR)
+      // Too many for one slice. At that rate a much shorter one would hold
+      // about a page, but the rate is the slice's end's, and its start may be
+      // far quieter: so something between the two (their geometric mean).
+      tooFar = to
+      span = Math.max(Math.min(Math.sqrt(SLICE_AIM / slice.perMs * (to - from)), (to - from) / 2), HOUR)
       continue
     }
 
     if (!slice.raws.length) {
       from = to
-      span *= 4
+      if (from >= tooFar) tooFar = Infinity
+      span = Math.max(Math.min(span * 4, (tooFar - from) / 2), HOUR)
       continue
     }
 
@@ -526,6 +562,9 @@ async function oldestPage(query, cursor, { since, until, joined, count }) {
       nextCursor: to < end ? { from: to, span: Math.max(next, HOUR) } : null,
     }
   }
+
+  // Not found is not the same as nothing there, which the page would say.
+  if (from < end) throw new TwitterApiError('The oldest tweets could not be found.', 'http')
 
   return { raws: [], nextCursor: null }
 }

@@ -1,18 +1,11 @@
-<script>
-import { ref } from 'vue'
-
-// List or grid. Kept out here, so the feed is laid out the way it was left
-// on every profile and after coming back to the page.
-const view = ref('list')
-</script>
-
 <script setup>
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useHead } from '@unhead/vue'
 
 import { useAllMedia } from '@/composables/useAllMedia'
 import { useDateRange } from '@/composables/useDateRange'
+import { useFeedAddress } from '@/composables/useFeedAddress'
 import { useFeedSearch } from '@/composables/useFeedSearch'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
@@ -22,7 +15,6 @@ import { useTargetFeeds } from '@/composables/useTargetFeeds'
 import { useGeneralStore } from '@/stores/general'
 
 const route = useRoute()
-const router = useRouter()
 const store = useGeneralStore()
 
 const username = computed(() => String(route.params.username ?? ''))
@@ -59,40 +51,46 @@ const title = computed(() => {
 
 useHead({ title })
 
-// Tweets, Replies or Media. Every profile opens on its tweets, as on X.
-const tab = ref('tweets')
-
 // From tablets up the profile stands beside the tweets. On a phone it is
 // above them, with the search field in a bar at the bottom of the screen,
 // and once it has scrolled away its tabs stay at the top. Most of that is
 // CSS; this is for what CSS can't change.
 const tabletUp = useMediaQuery('(min-width: 48rem)')
 
+// How the feed is shown, which the page's address keeps, so a link or a
+// reload opens it the same way (useFeedAddress):
+//
+//   tab   Tweets, Replies or Media. Every profile opens on its tweets, as
+//         on X.
+//   view  List or Grid.
+//   sort  the order every tab is read in, picked beside List and Grid: newest
+//         first, X's own Top, or oldest first (searchPage() in the API
+//         module).
+//
 // On a tweet's page the tabs still show how the feed was left. Picking one
 // goes back to the feed, opened that way, and so do dates picked and words
 // searched for there.
-function leaveTweet() {
-  if (tweetId.value) router.push({ name: 'target', params: { username: profile.value.handle } })
-}
+const address = useFeedAddress({
+  handle: computed(() => profile.value?.handle ?? username.value),
+  tweetId,
+})
+const { tab, view, sort } = address
 
 // What every tab is kept to: the dates under the tabs (`from` and `to` are
 // the fields, `dates` what the feeds go by) and the search field's words
 // (`search` is the field, `words` what the feeds go by).
-const range = useDateRange(profile, leaveTweet)
+const range = useDateRange(profile, address)
 const { from, to, dates, firstDate, lastDate, clearDates, datesPicked } = range
-const { search, words, applySearch, searchNow } = useFeedSearch(leaveTweet)
+const feedSearch = useFeedSearch(address)
+const { search, words, searchNow } = feedSearch
 
 // From a note that the words or dates found nothing, back to all of the
 // account's tweets: the words and the dates both go, at once.
 function showEverything() {
   search.value = ''
-  applySearch()
+  searchNow()
   clearDates()
 }
-
-// The order every tab is read in, picked beside List and Grid: newest
-// first, X's own Top, or oldest first (searchPage() in the API module).
-const sort = ref('recent')
 
 const sortItems = [
   { label: 'Recent', value: 'recent' },
@@ -134,7 +132,6 @@ const { seeAllMedia, mediaOpening, noMedia } = useAllMedia({
   loadingMore,
   loadMoreFailed,
   recheckEnd,
-  onLeave: leaveTweet,
 })
 
 // On a phone the tabs' line stays at the top of the screen, and List and
@@ -187,7 +184,7 @@ function openGridMedia(tweet) {
   })
   const owner = tweet.media.length ? tweet : (tweet.quoted ?? tweet)
 
-  viewer.show(items, items.findIndex(item => item.tweetId === owner.id))
+  viewer.show(items, items.findIndex(item => item.tweetId === owner.id), { gallery: feedKey.value })
 }
 
 /** Stands where the tweets would be when there are none to show. */
@@ -244,17 +241,13 @@ const noteClears = computed(() => {
 })
 
 // Looking someone else up from here reuses this component, so anything that
-// belonged to the last profile is cleared. (The router puts the page back at
-// the top.)
+// belonged to the last profile is cleared. The rest is in the address, which
+// the next profile has its own of. (The router puts the page back at the
+// top.)
 watch(username, () => {
   resetFailures()
-  tab.value = 'tweets'
-  sort.value = 'recent'
-  // The next profile starts with all of its own. (Not clearDates(), which
-  // would also leave a tweet's page the reader has just arrived at.)
   range.reset()
-  search.value = ''
-  applySearch()
+  feedSearch.reset()
 
   recheckEnd()
 })
@@ -410,7 +403,6 @@ const sortUi = {
               :content="false"
               :items="contentTabs"
               :ui="tabsUi"
-              @update:model-value="leaveTweet"
               @pointerdown.capture="notePressedTab"
               @click="backToTop"
             />
@@ -423,7 +415,6 @@ const sortUi = {
               :content="false"
               :items="viewTabs"
               :ui="tabsUi"
-              @update:model-value="leaveTweet"
             />
           </div>
 
@@ -440,7 +431,6 @@ const sortUi = {
               :content="false"
               :items="viewTabs"
               :ui="tabsUi"
-              @update:model-value="leaveTweet"
             />
 
             <USelect
@@ -453,7 +443,6 @@ const sortUi = {
               aria-label="Sort"
               :content="{ align: 'end', sideOffset: 8 }"
               :ui="sortUi"
-              @update:model-value="leaveTweet"
             >
               Sort by
             </USelect>
@@ -475,7 +464,7 @@ const sortUi = {
               leadingIcon: 'size-4'
             }"
             :disabled="mediaOpening || noMedia"
-            @click="seeAllMedia"
+            @click="seeAllMedia()"
           >
             See all media
           </UButton>

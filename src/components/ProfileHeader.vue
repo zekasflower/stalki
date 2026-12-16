@@ -1,7 +1,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import { useMediaViewer } from '@/composables/useMediaViewer'
+import { viewerQuery } from '@/composables/useViewerAddress'
 import { vShimmer } from '@/directives/shimmer'
 import { useTargetsStore } from '@/stores/targets'
 import { compactNumber, monthAndYear } from '@/utils/format'
@@ -49,6 +51,7 @@ const pictures = computed(() => {
   if (avatar) {
     list.push({
       id: 'avatar',
+      address: 'avatar',
       key: `avatar:${avatar}`,
       type: 'photo',
       src: avatar,
@@ -62,6 +65,7 @@ const pictures = computed(() => {
   if (banner && !bannerFailed.value) {
     list.push({
       id: 'banner',
+      address: 'banner',
       key: `banner:${banner}`,
       type: 'photo',
       src: banner,
@@ -79,6 +83,14 @@ const pictures = computed(() => {
 function openPicture(id) {
   viewer.show(pictures.value, pictures.value.findIndex(item => item.id === id))
 }
+
+// The address can ask for either, as it does for a tweet's media
+// (useViewerAddress).
+const route = useRoute()
+
+watch(() => viewerQuery(route.query).media, (id) => {
+  if (!viewer.open.value && pictures.value.some(item => item.id === id)) openPicture(id)
+}, { immediate: true })
 </script>
 
 <!-- The profile at the head of its page: banner, picture, name, bio and
