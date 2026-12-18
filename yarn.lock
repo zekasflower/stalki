@@ -170,10 +170,22 @@
     "@floating-ui/dom" "^1.8.0"
     "@floating-ui/utils" "^0.2.12"
 
+"@fontsource-variable/crimson-pro@^5.3.1":
+  version "5.3.1"
+  resolved "https://registry.yarnpkg.com/@fontsource-variable/crimson-pro/-/crimson-pro-5.3.1.tgz#73318195e8e90ae0620c4039bd8a7bc278fc369b"
+  integrity sha512-4zhKBJpvsprqHtcjE2/0hgibncnMrOZ7t1zjGGoiDRnFzemRmtvdsLVmb9T5C8xEOtAzLjaKjSYk+TnoP/O+gA==
+
 "@iconify-json/game-icons@^1.2.4":
   version "1.2.4"
   resolved "https://registry.yarnpkg.com/@iconify-json/game-icons/-/game-icons-1.2.4.tgz#a0a19eb4a4ab4c6544856a2f2755457473cc8aec"
   integrity sha512-/HDDZxowXgDJcOEwPspUCq5RuDdl25OyZKdtxqqiPJQNTrWIym7r4StLzIVs77DyNzOWWhH5wDqwYR3WHeDfkg==
+  dependencies:
+    "@iconify/types" "*"
+
+"@iconify-json/lucide@^1.2.167":
+  version "1.2.167"
+  resolved "https://registry.yarnpkg.com/@iconify-json/lucide/-/lucide-1.2.167.tgz#95ec8bfbb07ffdc19604424f2e107458bd5e2b77"
+  integrity sha512-fuH9gYJXaLN8TcoyhrOg4jhkHaXE0IpneKZ5mNeuXgNPkmGNY1x9qopmC1h04cNS9WfXYdWFVZsnypVg3cM/2A==
   dependencies:
     "@iconify/types" "*"
 

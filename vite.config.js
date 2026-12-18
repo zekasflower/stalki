@@ -4,6 +4,31 @@ import ui from '@nuxt/ui/vite'
 
 import { guides } from './scripts/guides.js'
 
+/**
+ * The font's Latin letters, asked for in the page's head (and so in every
+ * page written out from it), rather than only once the stylesheet has been
+ * read: the text is then drawn in it sooner. They are on every page.
+ */
+function preloadFont() {
+  return {
+    name: 'stalki:preload-font',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { bundle }) {
+        const font = Object.keys(bundle ?? {}).find(name => /crimson-pro-latin-wght-normal-[^/]*\.woff2$/.test(name))
+        if (!font) throw new Error('[stalki] the font to preload is not in the build')
+
+        return [{
+          tag: 'link',
+          attrs: { rel: 'preload', href: `/${font}`, as: 'font', type: 'font/woff2', crossorigin: true },
+          injectTo: 'head',
+        }]
+      },
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // Loaded with an empty prefix so non-VITE_ variables come through too. These
@@ -20,10 +45,13 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       guides(),
+      preloadFont(),
       ui({
-        // The icons that aren't Lucide's are built into the bundle from
-        // the installed @iconify-json/game-icons, rather than fetched from
-        // Iconify's API when a profile first shows them.
+        // Icons are built into the bundle rather than fetched from
+        // Iconify's API when first shown. Nuxt UI's own (the color mode's
+        // sun and moon, the arrows, the close button) come from the
+        // installed @iconify-json/lucide by themselves; the others are
+        // named here, from @iconify-json/game-icons.
         icon: {
           clientBundle: {
             icons: [

@@ -46,7 +46,7 @@
 
 @theme static {
   /* The overrides first, so they win over Crimson Pro and the device. */
-  --font-sans: var(--emoji-overrides, XEmojiOverrides), 'Crimson Pro', serif, XEmojiFlags;
+  --font-sans: var(--emoji-overrides, XEmojiOverrides), 'Crimson Pro Variable', serif, XEmojiFlags;
 
   /* Desktop designs are drawn at 1280px (xl). The homepage's full desktop
      sizes start at 1440px, so 2xl sits there rather than at 1536px. */
@@ -94,14 +94,20 @@
 .dark {
   --ui-primary: #FAC364;
   --ui-text: #D2DAE2;
-  --ui-text-muted: #71717B;
+  /* The design's #71717B made a little lighter, the same gray: it read at
+     3.6:1 on the dark background, under the 4.5:1 accessibility minimum,
+     and this is 5.1:1. */
+  --ui-text-muted: #8A8A94;
   --ui-secondary: #161C21;
 }
 
 .light {
   --ui-primary: #161C21;
   --ui-text: #161C21;
-  --ui-text-muted: #8C754C;
+  /* The design's oil (#8C754C) made darker, the same brown: the oil itself
+     is too faint on the yellow to read easily (2.7:1, where 4.5:1 is the
+     accessibility minimum), and this is 4.6:1. */
+  --ui-text-muted: #635336;
   --ui-secondary: #FAC364;
 }
 

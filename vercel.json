@@ -2,7 +2,41 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "yarn build",
   "rewrites": [
-    { "source": "/api/twitter/:endpoint*", "destination": "/api/twitter?endpoint=:endpoint*" },
-    { "source": "/((?!api/|_vercel/|assets/).*)", "destination": "/app.html" }
+    {
+      "source": "/api/twitter/:endpoint*",
+      "destination": "/api/twitter?endpoint=:endpoint*"
+    },
+    {
+      "source": "/((?!api/|_vercel/|assets/).*)",
+      "destination": "/app.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains; preload"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/ard.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/ai-catalog+json; charset=utf-8"
+        }
+      ]
+    }
   ]
 }

@@ -6,6 +6,7 @@ import { guides } from './guides'
 import router from './router'
 
 export { SITE_URL } from './composables/usePageMeta'
+export { guides }
 
 // The pages search engines list, the homepage first.
 export const pages = ['/', ...guides.map(guide => `/${guide.slug}`)]
@@ -14,7 +15,7 @@ export const pages = ['/', ...guides.map(guide => `/${guide.slug}`)]
  *  page in it and its title and meta in place of the template's own. */
 export async function render(path, template) {
   const head = createHead()
-  const app = createStalki(head)
+  const app = createStalki({ head })
 
   // Anything that goes wrong stops the build. Vue would only log it, and a
   // page with a hole in it would go out.

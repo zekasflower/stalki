@@ -1,0 +1,28 @@
+{
+  "specVersion": "0.9",
+  "host": {
+    "displayName": "Stalki",
+    "documentationUrl": "https://stalki.app/llms.txt"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:stalki.app:skills:stalki",
+      "displayName": "Read a Twitter account on Stalki",
+      "type": "text/markdown; profile=\"urn:air:agent-skills\"",
+      "url": "https://stalki.app/skill.md",
+      "description": "How to read a public Twitter account on Stalki: its tweets, replies and media, newest or oldest first, in a list or a grid, with no Twitter account. Covers the profile addresses and the guides.",
+      "tags": [
+        "twitter",
+        "profile viewer",
+        "tweets",
+        "media"
+      ],
+      "representativeQueries": [
+        "view a Twitter profile without an account",
+        "see someone's first tweet on Twitter",
+        "see all photos and videos a Twitter account posted",
+        "read a Twitter account from oldest to newest"
+      ]
+    }
+  ]
+}

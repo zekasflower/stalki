@@ -37,7 +37,7 @@ await build({
   },
 })
 
-const { SITE_URL, pages, render } = await import(pathToFileURL(join(server, 'entry-server.js')))
+const { SITE_URL, guides, pages, render } = await import(pathToFileURL(join(server, 'entry-server.js')))
 
 const template = await readFile(join(dist, 'index.html'), 'utf8')
 
@@ -59,9 +59,59 @@ ${pages.map(path => `  <url><loc>${SITE_URL}${path}</loc></url>`).join('\n')}
 </urlset>
 `)
 
+// For AI tools: what the site is and how its addresses work, in Markdown. A
+// profile is drawn by the app's script, so an agent reading only the HTML
+// would find nothing; this tells it where things are instead. The same text
+// goes out twice: as llms.txt (llmstxt.org), and as skill.md, an agent skill
+// (with the name and description an agent picks skills by), which
+// public/.well-known/ard.json lists for agents that look for one.
+const SUMMARY = 'Stalki shows a public Twitter account’s tweets, replies and media in one place, newest or oldest first, in a list or a grid. Type a handle, press Let’s Stalk. No Twitter account needed.'
+
+const howTo = `Stalki only reads public accounts. It never follows, likes or replies, and protected accounts stay closed. A profile is drawn in the browser by the app’s script, so reading one takes a browser that runs JavaScript.
+
+## Open a profile
+
+A profile is at \`${SITE_URL}/target/{handle}\`, the handle without its @. A tweet and its replies are at \`${SITE_URL}/target/{handle}/tweet/{tweet id}\`.
+
+How the feed is shown can go in the address too:
+
+- \`tab\`: \`replies\` or \`media\` (tweets when left out)
+- \`view\`: \`grid\` (a list when left out)
+- \`sortBy\`: \`oldest\` or \`popular\` (newest first when left out)
+- \`search\`: words the tweets must have in them
+- \`from\`, \`to\`: the first and last day, as \`2026-11-20\`
+
+For example, an account’s photos and videos from the very first, in a grid: \`${SITE_URL}/target/{handle}?tab=media&view=grid&sortBy=oldest\`
+
+## Guides
+
+${guides.map(guide => `- [${guide.label}](${SITE_URL}/${guide.slug}): ${guide.description}`).join('\n')}
+`
+
+await writeFile(join(dist, 'llms.txt'), `# Stalki
+
+> ${SUMMARY}
+
+${howTo}
+## Optional
+
+- [Sitemap](${SITE_URL}/sitemap.xml)
+`)
+
+await writeFile(join(dist, 'skill.md'), `---
+name: stalki
+description: Read a public Twitter account on stalki.app, its tweets, replies and media, newest or oldest first, without a Twitter account. Use it to look through a Twitter profile, find someone’s first tweet, or see every photo and video an account posted.
+---
+
+# Read a Twitter account on Stalki
+
+${SUMMARY}
+
+${howTo}`)
+
 await rm(server, { recursive: true })
 
-console.log(`✓ wrote out ${pages.length} pages, app.html and sitemap.xml`)
+console.log(`✓ wrote out ${pages.length} pages, app.html, sitemap.xml, llms.txt and skill.md`)
 
 // Something the pages loaded may keep a timer going. The work is done.
 process.exit(0)

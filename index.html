@@ -25,11 +25,9 @@
       })()
     </script>
 
-    <!-- The font, asked for here rather than from inside the stylesheet, so
-         it loads alongside the app's CSS instead of after it. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,200..900;1,200..900&display=swap" />
+    <!-- The font's Latin letters are asked for here too (vite.config.js
+         adds the link at build time), so they arrive with the stylesheet
+         rather than after it. -->
 
     <meta property="og:type" content="website"/>
     <meta property="og:site_name" content="Stalki"/>
