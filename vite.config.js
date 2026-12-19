@@ -37,8 +37,8 @@ export default defineConfig(({ mode }) => {
 
   // Without the key every lookup is rejected, so say it here at start-up,
   // where the cause is obvious.
-  if (!env.TWITTERAPI_KEY) {
-    console.warn('\n[stalki] TWITTERAPI_KEY is not set in .env, so lookups will fail.\n')
+  if (!env.GETXAPI_API_KEY) {
+    console.warn('\n[stalki] GETXAPI_API_KEY is not set in .env.local, so lookups will fail.\n')
   }
 
   return {
@@ -84,16 +84,17 @@ export default defineConfig(({ mode }) => {
     ssr: { noExternal: true },
     server: {
       proxy: {
-        // twitterapi.io sends no CORS headers, so the browser cannot call it
-        // directly. This proxy also keeps the API key out of the bundle.
-        // In production api/twitter.js does this, and adds the lookup cap.
+        // GetXAPI takes its key with every request, and a key the browser
+        // holds is readable by every visitor, so the browser asks this proxy
+        // and the proxy adds the key. In production api/twitter.js does
+        // this, and adds the lookup cap.
         '/api/twitter': {
-          target: 'https://api.twitterapi.io',
+          target: 'https://api.getxapi.com',
           changeOrigin: true,
           rewrite: path => path.replace(/^\/api\/twitter/, '/twitter'),
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq) => {
-              proxyReq.setHeader('X-API-Key', env.TWITTERAPI_KEY ?? '')
+              proxyReq.setHeader('Authorization', `Bearer ${env.GETXAPI_API_KEY ?? ''}`)
             })
           },
         },

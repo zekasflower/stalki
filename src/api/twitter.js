@@ -1,16 +1,17 @@
 /**
- * twitterapi.io client.
+ * The lookups: everything the app reads from Twitter, through GetXAPI
+ * (docs.getxapi.com).
  *
- * This never talks to twitterapi.io directly, for two reasons:
+ * This never talks to GetXAPI directly: it takes its key with every request,
+ * and any key the browser holds is readable by every visitor. So requests go
+ * to /api/twitter on our own origin, and whatever serves that path attaches
+ * the key. In development that is the proxy in vite.config.js; online it is
+ * the function in api/twitter.js, which vercel.json sends that path to.
  *
- *   1. That API sends no CORS headers, so a browser request to it always
- *      fails the preflight check.
- *   2. Any key the browser holds is readable by every visitor.
- *
- * Both are solved by the same thing: requests go to /api/twitter on our own
- * origin, and whatever serves that path attaches the key. In development
- * that is the proxy in vite.config.js; online it is the function in
- * api/twitter.js, which vercel.json sends that path to.
+ * Everything the service sends is turned into the app's own shapes here
+ * (normalizeProfile(), normalizeTweet()), and nothing else in the app reads
+ * its fields: another service would be a change to this file, the proxy and
+ * the function.
  */
 const BASE_URL = import.meta.env.VITE_TWITTER_API_BASE || '/api/twitter'
 
@@ -47,15 +48,23 @@ function profileAvatar(url) {
   return url.replace('_normal.', '_400x400.')
 }
 
+/**
+ * The account's first day arrives as "2021-01-01T23:45:21.000000Z". Not every
+ * browser reads a date with six digits of a second's fraction, so it is cut
+ * to the three they all do.
+ */
+function joinDate(createdAt) {
+  return createdAt ? String(createdAt).replace(/(\.\d{3})\d+/, '$1') : null
+}
+
 /** Map the API payload onto the shape the app renders. */
 function normalizeProfile(data) {
-  const website = data.entities?.url?.urls?.[0] ?? null
+  // The website comes as its full address, with no shorter form to show.
+  const website = data.url || data.website || null
 
-  // Bios arrive with links shortened to t.co; the entities carry the readable
-  // form of each. X lists no mentions or hashtags for a bio, so any @handle
-  // or #tag in it is linked, as X does.
-  const bioEntities = data.entities?.description ?? data.profile_bio?.entities?.description
-  const bioParts = linkParts(decodeEntities(data.description), { urls: bioEntities?.urls ?? [] })
+  // The API lists no links, mentions or hashtags for a bio, so any address,
+  // @handle or #tag in it is linked, as X does.
+  const bioParts = linkParts(decodeEntities(data.description))
 
   return {
     id: data.id,
@@ -63,18 +72,18 @@ function normalizeProfile(data) {
     handle: data.userName,
     avatar: profileAvatar(data.profilePicture),
     // Banner URLs come back without a size; this is the one X itself uses.
-    banner: data.coverPicture ? `${data.coverPicture}/1500x500` : null,
+    banner: data.coverPicture ? data.coverPicture.replace(/\/(?:\d+x\d+)?$/, '') + '/1500x500' : null,
     bioParts,
     location: decodeEntities(data.location),
     website: website
-      ? { href: website.expanded_url, label: website.display_url }
+      ? { href: website, label: displayUrl(website.replace(/\/$/, '')) }
       : null,
     isVerified: Boolean(data.isBlueVerified),
     isProtected: Boolean(data.protected),
     followers: data.followers ?? 0,
     following: data.following ?? 0,
     tweets: data.statusesCount ?? 0,
-    joinedAt: data.createdAt || null,
+    joinedAt: joinDate(data.createdAt),
     // The timeline leaves the pinned tweet out, so it is fetched on its own
     // by this id. X allows one pin, though the API hands back a list.
     pinnedTweetId: data.pinnedTweetIds?.[0] ?? null,
@@ -92,12 +101,13 @@ const MAX_VIDEO_BITRATE = 2_500_000
  * natively without a library, so take the richest mp4 under the ceiling, or
  * the lightest one if they all exceed it.
  */
-function pickVideoSource(info) {
+function pickVideoSource(info, fallback) {
   const mp4s = (info?.variants ?? [])
     .filter(variant => variant.content_type === 'video/mp4' && variant.url)
     .sort((a, b) => (a.bitrate ?? 0) - (b.bitrate ?? 0))
 
-  if (!mp4s.length) return null
+  // No ladder listed: the one mp4 the API picked itself, when there is one.
+  if (!mp4s.length) return fallback ? { src: fallback, best: fallback } : null
 
   const affordable = mp4s.filter(variant => (variant.bitrate ?? 0) <= MAX_VIDEO_BITRATE)
   const chosen = affordable.at(-1) ?? mp4s[0]
@@ -107,22 +117,22 @@ function pickVideoSource(info) {
 }
 
 /**
- * photo | video | animated_gif. Every item has a still at media_url_https,
- * which doubles as the poster for the moving ones. Dimensions let a row of
- * several items be laid out before any of them load.
+ * photo | video | animated_gif. Every item has a still at `url`, which
+ * doubles as the poster for the moving ones. Dimensions let a row of several
+ * items be laid out before any of them load.
  */
 function normalizeMedia(raw) {
-  return (raw.extendedEntities?.media ?? [])
-    .filter(item => item.media_url_https)
+  return (raw.media ?? [])
+    .filter(item => item?.url)
     .map(item => ({
-      id: item.media_key ?? item.id_str,
+      id: item.media_key ?? item.id,
       type: item.type,
-      src: item.media_url_https,
+      src: item.url,
       // What the author wrote to describe it, when they did.
-      alt: item.ext_alt_text || '',
-      width: item.original_info?.width ?? item.sizes?.large?.w ?? null,
-      height: item.original_info?.height ?? item.sizes?.large?.h ?? null,
-      video: item.type === 'photo' ? null : pickVideoSource(item.video_info),
+      alt: item.alt_text || '',
+      width: item.width ?? item.sizes?.large?.w ?? null,
+      height: item.height ?? item.sizes?.large?.h ?? null,
+      video: item.type === 'photo' ? null : pickVideoSource(item.video_info, item.video_url),
     }))
 }
 
@@ -134,11 +144,10 @@ function normalizeMedia(raw) {
  *   { text, href }                 a web address, opened in a new tab
  *   { text, to }                   an @mention, opened as a profile here
  *
- * Links arrive as t.co short links: one per attachment, which renders as the
- * media and so is dropped, plus any the author wrote, shown in the readable
- * form X gives and pointing straight at the real address. Some endpoints
- * send the full address instead of the t.co one, so plain addresses are
- * picked up too.
+ * A tweet has one link per attachment, which renders as the media and so is
+ * dropped, plus any the author wrote, shown in the readable form X gives and
+ * pointing straight at the real address. The API sends those as the full
+ * address; a t.co short link it left in is picked up too.
  *
  * A t.co link ends where its code does, whatever follows it: Arabic and CJK
  * text often runs straight on with no space. A mention can follow a letter of
@@ -242,7 +251,9 @@ function tweetParts(raw) {
     urls: entities.urls ?? [],
     mentions: listed(entities.user_mentions, 'screen_name'),
     hashtags: listed(entities.hashtags, 'text'),
-    drop: new Set((raw.extendedEntities?.media ?? []).map(item => item.url).filter(Boolean)),
+    drop: new Set([...(raw.media ?? []), ...(entities.media ?? [])]
+      .flatMap(item => [item?.short_url, item?.expanded_url])
+      .filter(Boolean)),
   })
 }
 
@@ -316,22 +327,26 @@ async function request(path) {
     throw new TwitterApiError('The lookup service is rate limiting us. Try again shortly.', 'rate-limited')
   }
 
-  // The search's "couldn't be completed right now, retry in a few seconds"
-  // comes as a 503, and gets a code of its own so search() can do that.
+  // An account or a tweet that isn't there.
+  if (response.status === 404) {
+    throw new TwitterApiError('Not found on Twitter.', 'not-found')
+  }
+
+  // The service passing on that Twitter didn't answer it (a 500 or a 503)
+  // gets a code of its own, so search() can ask again.
   if (!response.ok) {
-    throw new TwitterApiError(`Lookup failed (${response.status}).`, response.status === 503 ? 'busy' : 'http')
+    const busy = response.status === 500 || response.status === 503
+    throw new TwitterApiError(`Lookup failed (${response.status}).`, busy ? 'busy' : 'http')
   }
 
   const body = await response.json().catch(() => null)
 
-  // A missing account still comes back as HTTP 200, so `status` is the real
-  // signal here — checking response.ok alone would read it as a success.
-  // Search sends no status at all, just its results, so only a status other
-  // than success counts as a failure.
-  if (!body || (body.status !== undefined && body.status !== 'success')) {
-    const message = body?.msg ?? ''
+  // One thing (a profile, a tweet) comes wrapped with a `status`; a list
+  // comes as it is, with none. A failure is `error` and what went wrong.
+  if (!body || body.error || (body.status !== undefined && body.status !== 'success')) {
+    const message = body?.error ?? body?.msg ?? ''
 
-    if (/not found/i.test(message)) {
+    if (/not found|could not find/i.test(message)) {
       throw new TwitterApiError('Not found on Twitter.', 'not-found')
     }
 
@@ -357,19 +372,16 @@ export async function fetchProfile(handle) {
  * One page of the timeline, newest first. Pass the cursor from the previous
  * page to get the one after it. `nextCursor` is null once there is no more.
  *
- * Takes the account's id (profile.id), not its handle: this is the
- * tweet_timeline endpoint, which pages back through roughly the last 3,200
- * tweets. The handle-based last_tweets endpoint is built on search and, for
- * the account it was tried on, served the first page again after three, so
- * the feed could never get past 60 tweets.
+ * Takes the account's id (profile.id), not its handle: the service finds
+ * the timeline faster by it.
  */
 export async function fetchTweets(userId, { cursor } = {}) {
   const params = new URLSearchParams({ userId })
   if (cursor) params.set('cursor', cursor)
 
-  const body = await request(`/user/tweet_timeline?${params}`)
+  const body = await request(`/user/tweets?${params}`)
 
-  return toPage(body.data?.tweets, body, cursor)
+  return toPage(body.tweets, body, cursor)
 }
 
 // How many times a search is asked before giving up, and the wait between.
@@ -377,14 +389,12 @@ const SEARCH_TRIES = 3
 const SEARCH_WAIT = 1500
 
 /**
- * One page of a search, newest first, or for `Top` in X's own ranking. The
- * service often answers that the search couldn't be completed right now and
- * to retry in a few seconds (without charging for it), sometimes several
- * times running, so that is what happens here before the failure is passed
- * on.
+ * One page of a search, newest first, or for `Top` in X's own ranking. Now
+ * and then Twitter doesn't answer a search that it answers a moment later,
+ * so it is asked again before the failure is passed on.
  */
-async function search(query, cursor, queryType = 'Latest') {
-  const params = new URLSearchParams({ query, queryType })
+async function search(query, cursor, product = 'Latest') {
+  const params = new URLSearchParams({ q: query, product })
   if (cursor) params.set('cursor', cursor)
 
   for (let attempt = 1; ; attempt++) {
@@ -594,7 +604,7 @@ async function wholeSlice(query, from, to) {
 
   if (to - from > HOUR && (to - from) * perMs > PAGE_SIZE * SLICE_PAGES) return { raws: [], perMs }
 
-  for (let pages = 1; pages < SLICE_MOST_PAGES && body.has_next_page && body.next_cursor; pages++) {
+  for (let pages = 1; pages < SLICE_MOST_PAGES && body.has_more && body.next_cursor; pages++) {
     const cursor = body.next_cursor
     body = await search(query, cursor)
     const more = (body.tweets ?? []).filter(Boolean)
@@ -686,9 +696,9 @@ export async function searchTweets(handle, { cursor, text, since, until, order, 
 /**
  * One page of the account's own posts with photos or videos, newest first
  * or in the order picked (see searchPage()): what X's Media tab lists. The
- * API has no endpoint for that, so this is a search, which means it reaches
- * only what X's search has indexed. Reposts and replies are left out, as the
- * timeline leaves them out. `text`, `since` and `until` keep it to the words
+ * API's own list of an account's media takes no words, dates or order, so
+ * this is a search, which means it reaches only what X's search has indexed.
+ * Reposts and replies are left out, as the timeline leaves them out. `text`, `since` and `until` keep it to the words
  * searched for and the dates picked (see narrowedTo()).
  *
  * Asked for only when the Media tab is opened, or all the media is asked
@@ -707,6 +717,9 @@ export async function fetchMedia(handle, { cursor, text, since, until, order, jo
 // Far more than the endpoint sends at once, so only a malformed payload (one
 // that loops) gets cut off.
 const THREAD_MAX = 100
+// How many of the tweets above a reply are asked for, one lookup each, when
+// they didn't come with its replies or its thread.
+const ABOVE_LOOKUPS = 6
 
 /**
  * One page of the account's replies, newest first or in the order picked
@@ -714,10 +727,8 @@ const THREAD_MAX = 100
  * it answers, whoever wrote that, and a reply to one's own tweet counts too.
  *
  * Two lookups. The replies come from a search, like the Media tab's posts,
- * so they reach only what X's search has indexed. (The timeline can send
- * replies with their parents in one go, but it folds a conversation the way
- * X's old "Posts & replies" did and leaves out replies X's tab shows.) What
- * they answer is then fetched by id, all in one batch.
+ * so they reach only what X's search has indexed. What they answer is then
+ * fetched by id, all in one batch.
  *
  * Each reply comes back as a tweet with `above`: the tweet it answers, and
  * where that is the account's own earlier reply, what that one answered,
@@ -744,16 +755,7 @@ export async function fetchReplies(handle, { cursor, text, since, until, order, 
   const parents = [...new Set(replies.map(raw => String(raw.inReplyToId)))].filter(id => !byId.has(id))
 
   if (parents.length) {
-    const found = await request(`/tweets?tweet_ids=${encodeURIComponent(parents.join(','))}`)
-      // None of them left on X: the replies stand alone.
-      .catch((error) => {
-        if (error.code === 'not-found') return { tweets: [] }
-        throw error
-      })
-
-    for (const raw of found.tweets ?? []) {
-      if (raw?.id) byId.set(String(raw.id), raw)
-    }
+    for (const raw of await rawTweets(parents)) byId.set(String(raw.id), raw)
   }
 
   const theirs = handle.toLowerCase()
@@ -789,15 +791,9 @@ export async function fetchReplies(handle, { cursor, text, since, until, order, 
 }
 
 /**
- * What the tweet's page shows around the tweet, from one lookup: the
- * conversation above it, the rest of its thread and the first page of
- * replies, ranked the way X ranks them by default. The page sends the reader
- * to X for the replies past that.
- *
- * The endpoint sends it all as plain tweets: the conversation above the
- * tweet, the tweet itself, its author's thread below it, the replies, and
- * the odd ad or unrelated tweet. So the conversation is followed link by
- * link:
+ * What the tweet's page shows around the tweet: the conversation above it,
+ * the rest of its thread and the first page of replies. The page sends the
+ * reader to X for the replies past that.
  *
  * above — what a reply answers, what that answers, and so on up to the
  *         tweet that started it all, which comes first. It covers whoever
@@ -807,33 +803,77 @@ export async function fetchReplies(handle, { cursor, text, since, until, order, 
  * tweets — everyone else's replies to this tweet.
  *
  * `above` is empty for a tweet that answers nothing, and `below` for one
- * its author didn't carry on. A link the payload lacks (a deleted tweet, or
- * a locked account's) ends `above` there.
+ * its author didn't carry on. A tweet that is gone (deleted, or a locked
+ * account's) ends `above` there.
+ *
+ * One lookup for the replies. A tweet that carries its author's thread on
+ * takes a second for the thread, whole, and what a reply answers is asked
+ * for a tweet at a time, as far up as ABOVE_LOOKUPS goes. Everything that
+ * comes back is put together and the conversation followed link by link, so
+ * a tweet the replies came with isn't asked for again.
  */
 export async function fetchConversation(tweet) {
-  const params = new URLSearchParams({ tweetId: tweet.id, queryType: 'Relevance' })
-  const body = await request(`/tweet/replies/v2?${params}`)
+  const body = await request(`/tweet/replies?id=${encodeURIComponent(tweet.id)}`)
 
-  const all = (body.tweets ?? []).filter(Boolean)
-  const byId = new Map(all.map(raw => [String(raw.id), raw]))
+  const all = []
+  const byId = new Map()
+  const add = (raws) => {
+    for (const raw of raws ?? []) {
+      if (!raw?.id || byId.has(String(raw.id))) continue
+
+      byId.set(String(raw.id), raw)
+      all.push(raw)
+    }
+  }
+
+  add(body.replies)
+
   const handle = tweet.author.handle.toLowerCase()
   const isAuthors = raw => raw?.author?.userName?.toLowerCase() === handle
   const seen = new Set([String(tweet.id)])
 
-  const above = []
-  let parent = tweet.inReplyTo ? byId.get(tweet.inReplyTo) : null
+  // The author's thread, first tweet to last, asked for once at most. Not
+  // having it leaves the thread as far as the replies show it.
+  let threadRead = false
+  const readThread = async () => {
+    if (threadRead) return
 
-  while (parent && !seen.has(String(parent.id)) && above.length < THREAD_MAX) {
-    seen.add(String(parent.id))
+    threadRead = true
+    const thread = await request(`/tweet/thread?id=${encodeURIComponent(tweet.id)}`).catch(() => null)
+    add(thread?.tweets)
+  }
+
+  if (tweet.continuesThread) await readThread()
+
+  const above = []
+  let parentId = tweet.inReplyTo
+  let lookups = ABOVE_LOOKUPS
+
+  while (parentId && !seen.has(parentId) && above.length < THREAD_MAX) {
+    let parent = byId.get(parentId)
+
+    if (!parent && lookups-- > 0) parent = await rawTweet(parentId).catch(() => null)
+    if (!parent) break
+
+    seen.add(parentId)
     above.unshift(parent)
-    parent = byId.get(String(parent.inReplyToId))
+    parentId = parent.inReplyToId ? String(parent.inReplyToId) : null
   }
 
   const below = []
   let current = String(tweet.id)
 
   while (below.length < THREAD_MAX) {
-    const next = all.find(raw => String(raw.inReplyToId) === current && isAuthors(raw))
+    const answer = () => all.find(raw => String(raw.inReplyToId) === current && isAuthors(raw))
+    let next = answer()
+
+    // The replies come with the author's first answer. If that one was
+    // answered in turn, the thread may go on, and the thread says.
+    if (!next && below.length && below.at(-1).replyCount > 0 && !threadRead) {
+      await readThread()
+      next = answer()
+    }
+
     if (!next || seen.has(String(next.id))) break
 
     seen.add(String(next.id))
@@ -861,7 +901,7 @@ function toPage(tweets, body, cursor) {
 
 /** Where the page after this one starts, or null when this is the last. */
 function nextCursorOf(body, cursor) {
-  const next = body.has_next_page ? body.next_cursor : null
+  const next = body.has_more ? body.next_cursor : null
 
   // Being handed back the cursor that was just sent means the same as being
   // handed none.
@@ -869,13 +909,35 @@ function nextCursorOf(body, cursor) {
 }
 
 /**
- * A single tweet by its id, or null when X no longer serves it (deleted, or
- * the account went private). The endpoint takes a list and may answer with
- * entries for other ids or empty ones, so the result is matched by id.
+ * A tweet by its id as the API sends it, or null when X no longer serves it
+ * (deleted, or the account went private).
  */
-export async function fetchTweet(id) {
-  const body = await request(`/tweets?tweet_ids=${encodeURIComponent(id)}`)
-  const raw = (body.tweets ?? []).find(tweet => String(tweet?.id) === String(id))
+async function rawTweet(id) {
+  const body = await request(`/tweet/detail?id=${encodeURIComponent(id)}`).catch((error) => {
+    if (error.code === 'not-found') return null
+    throw error
+  })
 
-  return normalizeTweet(raw)
+  return body?.data?.id ? body.data : null
+}
+
+/**
+ * Several tweets by their ids, in one lookup. Those X no longer serves are
+ * left out, so the result is matched by id, not by place.
+ */
+async function rawTweets(ids) {
+  if (ids.length === 1) return [await rawTweet(ids[0])].filter(Boolean)
+
+  const body = await request(`/tweet/batch_detail?tweet_ids=${encodeURIComponent(ids.join(','))}`)
+    .catch((error) => {
+      if (error.code === 'not-found') return null
+      throw error
+    })
+
+  return (body?.data?.tweets ?? []).filter(raw => raw?.id)
+}
+
+/** A single tweet by its id, or null when X no longer serves it. */
+export async function fetchTweet(id) {
+  return normalizeTweet(await rawTweet(id))
 }

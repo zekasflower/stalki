@@ -3,13 +3,13 @@ import { createHash } from 'node:crypto'
 /**
  * The lookups' go-between, online: what the proxy in vite.config.js is in
  * development (see src/api/twitter.js). The browser asks this for
- * /api/twitter/..., and this asks twitterapi.io with the key, which is set in
- * the host's settings as TWITTERAPI_KEY and never reaches the browser.
+ * /api/twitter/..., and this asks GetXAPI with the key, which is set in the
+ * host's settings as GETXAPI_API_KEY and never reaches the browser.
  *
  * vercel.json sends every /api/twitter/... address here, with the part after
  * it as `endpoint`.
  */
-const API = 'https://api.twitterapi.io/twitter'
+const API = 'https://api.getxapi.com/twitter'
 
 /*
  * The cap. Every lookup costs, and the address is open to anyone, so each
@@ -28,10 +28,12 @@ const CAPS = [
 // Each with the parameters the app sends it: nothing else is passed on.
 const ENDPOINTS = {
   'user/info': ['userName'],
-  'user/tweet_timeline': ['userId', 'cursor'],
-  'tweet/advanced_search': ['query', 'queryType', 'cursor'],
-  'tweet/replies/v2': ['tweetId', 'queryType', 'cursor'],
-  'tweets': ['tweet_ids'],
+  'user/tweets': ['userId', 'cursor'],
+  'tweet/advanced_search': ['q', 'product', 'cursor'],
+  'tweet/replies': ['id', 'cursor'],
+  'tweet/thread': ['id'],
+  'tweet/detail': ['id'],
+  'tweet/batch_detail': ['tweet_ids'],
 }
 
 // The most tweets asked for by id at once. The app asks for what one page of
@@ -128,7 +130,7 @@ async function ask(url, key, endpoint) {
   for (let attempt = 1; ; attempt++) {
     try {
       const answer = await fetch(url, {
-        headers: { 'X-API-Key': key },
+        headers: { Authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(TRY_MS),
       })
 
@@ -172,11 +174,11 @@ export default async function handler(request, response) {
   // repeats one, and a second list of ids could otherwise pass the check below.
   const one = name => String([query[name]].flat()[0] ?? '')
 
-  if (endpoint === 'tweets' && one('tweet_ids').split(',').length > IDS_MOST) {
+  if (endpoint === 'tweet/batch_detail' && one('tweet_ids').split(',').length > IDS_MOST) {
     return response.status(400).json({ status: 'error', msg: 'Too many tweets asked for.' })
   }
 
-  const key = process.env.TWITTERAPI_KEY
+  const key = process.env.GETXAPI_API_KEY
 
   // Read by the app as the service turning our credentials down.
   if (!key) {
