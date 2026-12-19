@@ -178,7 +178,9 @@ export default async function handler(request, response) {
     return response.status(400).json({ status: 'error', msg: 'Too many tweets asked for.' })
   }
 
-  const key = process.env.GETXAPI_API_KEY
+  // As it was pasted into the host's settings: spaces, quotes or a "Bearer "
+  // in front of it are not part of the key.
+  const key = (process.env.GETXAPI_API_KEY ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim()
 
   // Read by the app as the service turning our credentials down.
   if (!key) {
