@@ -29,6 +29,8 @@ const CAPS = [
 const ENDPOINTS = {
   'user/info': ['userName'],
   'user/tweets': ['userId', 'cursor'],
+  'user/tweets_and_replies': ['userName', 'cursor'],
+  'user/media': ['userName', 'cursor'],
   'tweet/advanced_search': ['q', 'product', 'cursor'],
   'tweet/replies': ['id', 'cursor'],
   'tweet/thread': ['id'],

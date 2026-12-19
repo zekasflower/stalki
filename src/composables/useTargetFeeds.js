@@ -56,7 +56,7 @@ export function useTargetFeeds({ username, profile, tab, view, words, dates, sor
       hidden: key => Boolean(store.timelines[key]?.hidden),
       fetch: (account, cursor) => (searched.value
         ? searchTweets(account.handle, { cursor, ...limits.value, ...ordering(account) })
-        : fetchTweets(account.id, { cursor })),
+        : fetchTweets(account.id, { cursor, pinnedId: account.pinnedTweetId })),
       append: (key, page) => store.appendTimeline(key, page),
     },
     replies: {

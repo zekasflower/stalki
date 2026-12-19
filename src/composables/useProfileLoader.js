@@ -76,16 +76,12 @@ export function useProfileLoader(username, tweetId) {
       // profile is here, so moving from the tweet to the feed meanwhile still
       // gets the feed.
       if (!tweetId.value && !account.isProtected && !store.tweetsFor(handle)) {
-        // The pin is waited for even when the timeline fails, so "Try again"
-        // can't start while it is still out and ask for it twice.
-        const pin = loadPinned(handle, account)
-        let timeline
+        // The timeline's first page comes with the pin. One that didn't
+        // (the pin is gone, or was only just changed) is asked for by itself.
+        const timeline = await fetchTweets(account.id, { pinnedId: account.pinnedTweetId })
 
-        try {
-          timeline = await fetchTweets(account.id)
-        } finally {
-          await pin
-        }
+        if (timeline.pinned) store.setPinned(handle, timeline.pinned)
+        else await loadPinned(handle, account)
 
         store.setTimeline(handle, timeline)
       }
@@ -97,9 +93,7 @@ export function useProfileLoader(username, tweetId) {
   }
 
   /** Fetches the account's pinned tweet, if it has one and it isn't here
-   *  already. It is kept as soon as it arrives, so when the timeline beside it
-   *  fails, "Try again" doesn't pay for the pin a second time. A pin that can't
-   *  be fetched just isn't shown. */
+   *  already. A pin that can't be fetched just isn't shown. */
   async function loadPinned(handle, account) {
     if (!account.pinnedTweetId || store.pinnedFor(handle)) return
 

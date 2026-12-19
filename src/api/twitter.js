@@ -311,7 +311,29 @@ function normalizeTweet(raw, depth = 0) {
   }
 }
 
+// How many times a lookup is asked before giving up, and the wait between.
+const TRIES = 3
+const TRY_WAIT = 1500
+
+/**
+ * One lookup. Now and then the service answers that it is busy and to try
+ * again shortly, or that Twitter didn't answer it, and a moment later it
+ * does: so a lookup that got that is asked again before the failure is
+ * passed on.
+ */
 async function request(path) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await ask(path)
+    } catch (error) {
+      if (error.code !== 'busy' || attempt === TRIES) throw error
+
+      await new Promise(resolve => setTimeout(resolve, TRY_WAIT))
+    }
+  }
+}
+
+async function ask(path) {
   let response
   try {
     response = await fetch(`${BASE_URL}${path}`)
@@ -323,7 +345,16 @@ async function request(path) {
     throw new TwitterApiError('The lookup service rejected our credentials.', 'auth')
   }
 
+  // Two things answer 429. The service, busy, says so with `error` and when
+  // to try again, which is a moment away. Our own cap on lookups
+  // (api/twitter.js) has neither, and waiting a moment doesn't lift it.
   if (response.status === 429) {
+    const body = await response.json().catch(() => null)
+
+    if (body?.error || body?.retry_after != null) {
+      throw new TwitterApiError('The lookup service is busy. Try again shortly.', 'busy')
+    }
+
     throw new TwitterApiError('The lookup service is rate limiting us. Try again shortly.', 'rate-limited')
   }
 
@@ -333,7 +364,7 @@ async function request(path) {
   }
 
   // The service passing on that Twitter didn't answer it (a 500 or a 503)
-  // gets a code of its own, so search() can ask again.
+  // is busy too.
   if (!response.ok) {
     const busy = response.status === 500 || response.status === 503
     throw new TwitterApiError(`Lookup failed (${response.status}).`, busy ? 'busy' : 'http')
@@ -374,38 +405,29 @@ export async function fetchProfile(handle) {
  *
  * Takes the account's id (profile.id), not its handle: the service finds
  * the timeline faster by it.
+ *
+ * The first page starts with the account's pinned tweet, whenever it was
+ * written. Given its id (`pinnedId`, from the profile), it is taken out of
+ * the page and handed back as `pinned`, to be shown as the pin, so it
+ * needn't be asked for by itself.
  */
-export async function fetchTweets(userId, { cursor } = {}) {
+export async function fetchTweets(userId, { cursor, pinnedId } = {}) {
   const params = new URLSearchParams({ userId })
   if (cursor) params.set('cursor', cursor)
 
   const body = await request(`/user/tweets?${params}`)
+  const raws = (body.tweets ?? []).filter(Boolean)
+  const pin = !cursor && pinnedId && String(raws[0]?.id) === String(pinnedId) ? raws.shift() : null
 
-  return toPage(body.tweets, body, cursor)
+  return { ...toPage(raws, body, cursor), pinned: normalizeTweet(pin) }
 }
 
-// How many times a search is asked before giving up, and the wait between.
-const SEARCH_TRIES = 3
-const SEARCH_WAIT = 1500
-
-/**
- * One page of a search, newest first, or for `Top` in X's own ranking. Now
- * and then Twitter doesn't answer a search that it answers a moment later,
- * so it is asked again before the failure is passed on.
- */
+/** One page of a search, newest first, or for `Top` in X's own ranking. */
 async function search(query, cursor, product = 'Latest') {
   const params = new URLSearchParams({ q: query, product })
   if (cursor) params.set('cursor', cursor)
 
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await request(`/tweet/advanced_search?${params}`)
-    } catch (error) {
-      if (error.code !== 'busy' || attempt === SEARCH_TRIES) throw error
-
-      await new Promise(resolve => setTimeout(resolve, SEARCH_WAIT))
-    }
-  }
+  return request(`/tweet/advanced_search?${params}`)
 }
 
 /**
@@ -693,18 +715,34 @@ export async function searchTweets(handle, { cursor, text, since, until, order, 
   return { tweets: raws.map(raw => normalizeTweet(raw)).filter(Boolean), nextCursor, hidden }
 }
 
+/** True when a feed is asked for as it comes: no words, no dates, newest first. */
+function asItComes({ text, since, until, order }) {
+  return !searchWords(text) && since == null && until == null && (order ?? 'recent') === 'recent'
+}
+
 /**
  * One page of the account's own posts with photos or videos, newest first
- * or in the order picked (see searchPage()): what X's Media tab lists. The
- * API's own list of an account's media takes no words, dates or order, so
- * this is a search, which means it reaches only what X's search has indexed.
- * Reposts and replies are left out, as the timeline leaves them out. `text`, `since` and `until` keep it to the words
- * searched for and the dates picked (see narrowedTo()).
+ * or in the order picked (see searchPage()): what X's Media tab lists.
+ *
+ * As it comes, that is the API's own list of an account's media. The list
+ * takes no words, dates or order, so with any of them it is a search, which
+ * reaches only what X's search has indexed, and leaves reposts and replies
+ * out, as the timeline does. `text`, `since` and `until` keep it to the
+ * words searched for and the dates picked (see narrowedTo()).
  *
  * Asked for only when the Media tab is opened, or all the media is asked
  * for, so a profile that is only looked at doesn't pay for it.
  */
 export async function fetchMedia(handle, { cursor, text, since, until, order, joined, count } = {}) {
+  if (asItComes({ text, since, until, order })) {
+    const params = new URLSearchParams({ userName: handle })
+    if (cursor) params.set('cursor', cursor)
+
+    const body = await request(`/user/media?${params}`)
+
+    return toPage(body.media, body, cursor)
+  }
+
   const { raws, nextCursor, hidden } = await accountPage(
     handle,
     'filter:media -filter:retweets -filter:replies',
@@ -717,6 +755,34 @@ export async function fetchMedia(handle, { cursor, text, since, until, order, jo
 // Far more than the endpoint sends at once, so only a malformed payload (one
 // that loops) gets cut off.
 const THREAD_MAX = 100
+// How many pages of an account's tweets and replies are read for one page of
+// its replies, while none of them has a reply in it.
+const REPLIES_PAGES = 5
+
+/**
+ * One page of the account's replies, newest first, from the API's list of
+ * its tweets and replies: the replies in it, the account's own, without its
+ * posts and reposts. An account that mostly posts can have a page with no
+ * reply in it, which isn't the end, so the next is read, a few at most.
+ */
+async function repliesAsTheyCome(handle, cursor) {
+  const theirs = handle.toLowerCase()
+
+  for (let pages = 1; ; pages++) {
+    const params = new URLSearchParams({ userName: handle })
+    if (cursor) params.set('cursor', cursor)
+
+    const body = await request(`/user/tweets_and_replies?${params}`)
+    const raws = (body.tweets ?? []).filter(raw => raw?.inReplyToId
+      && !raw.retweeted_tweet
+      && raw.author?.userName?.toLowerCase() === theirs)
+    const nextCursor = nextCursorOf(body, cursor)
+
+    if (raws.length || !nextCursor || pages === REPLIES_PAGES) return { raws, nextCursor }
+
+    cursor = nextCursor
+  }
+}
 // How many of the tweets above a reply are asked for, one lookup each, when
 // they didn't come with its replies or its thread.
 const ABOVE_LOOKUPS = 6
@@ -726,9 +792,11 @@ const ABOVE_LOOKUPS = 6
  * (see searchPage()), each with what it answers: what X's Replies tab lists. There, a reply stands under the tweet
  * it answers, whoever wrote that, and a reply to one's own tweet counts too.
  *
- * Two lookups. The replies come from a search, like the Media tab's posts,
- * so they reach only what X's search has indexed. What they answer is then
- * fetched by id, all in one batch.
+ * Two lookups. As they come, the replies are picked out of the API's list
+ * of the account's tweets and replies (see repliesAsTheyCome()). That list
+ * takes no words, dates or order, so with any of them the replies come from
+ * a search, which reaches only what X's search has indexed. What they
+ * answer is then fetched by id, all in one batch.
  *
  * Each reply comes back as a tweet with `above`: the tweet it answers, and
  * where that is the account's own earlier reply, what that one answered,
@@ -742,11 +810,9 @@ const ABOVE_LOOKUPS = 6
  * words, and can be older.
  */
 export async function fetchReplies(handle, { cursor, text, since, until, order, joined, count } = {}) {
-  const { raws, nextCursor, hidden } = await accountPage(
-    handle,
-    'filter:replies',
-    { cursor, text, order, since, until, joined, count },
-  )
+  const { raws, nextCursor, hidden } = asItComes({ text, since, until, order })
+    ? await repliesAsTheyCome(handle, cursor)
+    : await accountPage(handle, 'filter:replies', { cursor, text, order, since, until, joined, count })
 
   const replies = raws.filter(raw => raw.inReplyToId)
   const byId = new Map(replies.map(raw => [String(raw.id), raw]))
