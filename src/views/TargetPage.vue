@@ -359,13 +359,17 @@ const sortUi = {
            feed beside it has no end to bring them up. A box that scrolls
            cuts what reaches past it, so it is 4px larger on each side and at
            the foot, for the focus outlines and the last brush line, with
-           margins that keep everything in it exactly where it was. -->
+           margins that keep everything in it exactly where it was.
+
+           It is as tall as the window under the header, so the Support
+           button can sit at its foot. -->
       <div
         v-else
         class="
           max-md:contents md:w-72 xl:w-[383px] md:-mx-1 md:px-1 md:pb-1 md:shrink-0 md:space-y-3
+          md:flex md:flex-col
           md:sticky md:top-[calc(var(--ui-header-height)+1.25rem)]
-          md:max-h-[calc(100dvh-var(--ui-header-height)-1.25rem)] md:overflow-y-auto
+          md:h-[calc(100dvh-var(--ui-header-height)-1.25rem)] md:overflow-y-auto
           md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden
         "
       >
@@ -485,6 +489,21 @@ const sortUi = {
             @clear="clearDates"
           />
         </div>
+
+        <!-- A tip for whoever made this, on Ko-fi, in a tab of its own. The
+             last thing in the profile column, as wide as the column: at its
+             foot from tablets up, and under the dates on a phone. -->
+        <UButton
+          to="https://ko-fi.com/divlopr"
+          target="_blank"
+          rel="noopener noreferrer"
+          size="md"
+          class="max-md:order-3 max-md:mb-3 justify-center md:mt-auto md:mb-4"
+          :class="tweetId && 'max-md:hidden'"
+          :ui="{ base: 'px-4 py-2.5' }"
+        >
+          Support?
+        </UButton>
       </div>
       <!-- min-w-0 lets a wide row of media scroll inside its tweet instead of
            stretching the column. -->

@@ -6,6 +6,12 @@
       "runtimeExecutable": "yarn",
       "runtimeArgs": ["dev"],
       "port": 5173
+    },
+    {
+      "name": "stalki-5187",
+      "runtimeExecutable": "yarn",
+      "runtimeArgs": ["dev", "--port", "5187", "--strictPort"],
+      "port": 5187
     }
   ]
 }
