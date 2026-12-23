@@ -6,10 +6,14 @@ import { createHash } from 'node:crypto'
  * /api/twitter/..., and this asks GetXAPI with the key, which is set in the
  * host's settings as GETXAPI_API_KEY and never reaches the browser.
  *
+ * The search alone is asked of SocialData instead (GetXAPI's own turned
+ * every search down), with its key, SOCIALDATA_API_KEY, kept the same way.
+ *
  * vercel.json sends every /api/twitter/... address here, with the part after
  * it as `endpoint`.
  */
 const API = 'https://api.getxapi.com/twitter'
+const SEARCH_API = 'https://api.socialdata.tools/twitter'
 
 /*
  * The cap. Every lookup costs, and the address is open to anyone, so each
@@ -31,11 +35,15 @@ const ENDPOINTS = {
   'user/tweets': ['userId', 'cursor'],
   'user/tweets_and_replies': ['userName', 'cursor'],
   'user/media': ['userName', 'cursor'],
-  'tweet/advanced_search': ['q', 'product', 'cursor'],
   'tweet/replies': ['id', 'cursor'],
   'tweet/thread': ['id'],
   'tweet/detail': ['id'],
   'tweet/batch_detail': ['tweet_ids'],
+}
+
+// The same for what is asked of SocialData.
+const SEARCH_ENDPOINTS = {
+  search: ['query', 'type', 'cursor'],
 }
 
 // The most tweets asked for by id at once. The app asks for what one page of
@@ -132,7 +140,7 @@ async function ask(url, key, endpoint) {
   for (let attempt = 1; ; attempt++) {
     try {
       const answer = await fetch(url, {
-        headers: { Authorization: `Bearer ${key}` },
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
         signal: AbortSignal.timeout(TRY_MS),
       })
 
@@ -168,7 +176,9 @@ export default async function handler(request, response) {
   const endpoint = [given].flat().filter(Boolean).join('/').replace(/^\/+|\/+$/g, '')
 
   // hasOwn, so that "constructor" and the like are not taken for endpoints.
-  if (!Object.hasOwn(ENDPOINTS, endpoint)) {
+  const searching = Object.hasOwn(SEARCH_ENDPOINTS, endpoint)
+
+  if (!searching && !Object.hasOwn(ENDPOINTS, endpoint)) {
     return response.status(404).json({ status: 'error', msg: 'No such lookup.' })
   }
 
@@ -182,7 +192,7 @@ export default async function handler(request, response) {
 
   // As it was pasted into the host's settings: spaces, quotes or a "Bearer "
   // in front of it are not part of the key.
-  const key = (process.env.GETXAPI_API_KEY ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim()
+  const key = ((searching ? process.env.SOCIALDATA_API_KEY : process.env.GETXAPI_API_KEY) ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim()
 
   // Read by the app as the service turning our credentials down.
   if (!key) {
@@ -197,9 +207,9 @@ export default async function handler(request, response) {
     return response.status(429).json({ status: 'error', msg: 'Too many lookups.' })
   }
 
-  const url = new URL(`${API}/${endpoint}`)
+  const url = new URL(`${searching ? SEARCH_API : API}/${endpoint}`)
 
-  for (const name of ENDPOINTS[endpoint]) {
+  for (const name of (searching ? SEARCH_ENDPOINTS : ENDPOINTS)[endpoint]) {
     if (query[name] != null) url.searchParams.set(name, one(name))
   }
 

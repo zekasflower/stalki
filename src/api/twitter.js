@@ -8,6 +8,10 @@
  * the key. In development that is the proxy in vite.config.js; online it is
  * the function in api/twitter.js, which vercel.json sends that path to.
  *
+ * The search alone (words, dates, another order) is SocialData's
+ * (docs.socialdata.tools), asked the same way, at /api/twitter/search, with
+ * a key of its own: see search().
+ *
  * Everything the service sends is turned into the app's own shapes here
  * (normalizeProfile(), normalizeTweet()), and nothing else in the app reads
  * its fields: another service would be a change to this file, the proxy and
@@ -346,12 +350,13 @@ async function ask(path) {
   }
 
   // Two things answer 429. The service, busy, says so with `error` and when
-  // to try again, which is a moment away. Our own cap on lookups
-  // (api/twitter.js) has neither, and waiting a moment doesn't lift it.
+  // to try again, which is a moment away (the search's says so with
+  // `message`). Our own cap on lookups (api/twitter.js) has none of them,
+  // and waiting a moment doesn't lift it.
   if (response.status === 429) {
     const body = await response.json().catch(() => null)
 
-    if (body?.error || body?.retry_after != null) {
+    if (body?.error || body?.retry_after != null || body?.message) {
       throw new TwitterApiError('The lookup service is busy. Try again shortly.', 'busy')
     }
 
@@ -375,7 +380,7 @@ async function ask(path) {
   // One thing (a profile, a tweet) comes wrapped with a `status`; a list
   // comes as it is, with none. A failure is `error` and what went wrong.
   if (!body || body.error || (body.status !== undefined && body.status !== 'success')) {
-    const message = body?.error ?? body?.msg ?? ''
+    const message = body?.error ?? body?.msg ?? body?.message ?? ''
 
     if (/not found|could not find/i.test(message)) {
       throw new TwitterApiError('Not found on Twitter.', 'not-found')
@@ -422,12 +427,76 @@ export async function fetchTweets(userId, { cursor, pinnedId } = {}) {
   return { ...toPage(raws, body, cursor), pinned: normalizeTweet(pin) }
 }
 
-/** One page of a search, newest first, or for `Top` in X's own ranking. */
+/**
+ * A tweet as SocialData's search sends it, turned into the shape GetXAPI
+ * sends, which is the one everything here reads (normalizeTweet(), the
+ * replies, the oldest-first walk). What it reposts or quotes is nested the
+ * same way, so it is turned the same way.
+ *
+ * The id is taken as text: as a number it is too long to be kept exactly.
+ */
+function fromSearch(raw, depth = 0) {
+  if (!raw?.id_str || depth > 2) return null
+
+  const user = raw.user
+
+  return {
+    id: raw.id_str,
+    url: user?.screen_name ? `https://x.com/${user.screen_name}/status/${raw.id_str}` : '',
+    // "2026-07-22T17:50:11.000000Z": see joinDate().
+    createdAt: joinDate(raw.tweet_created_at),
+    text: raw.full_text ?? raw.text ?? '',
+    entities: raw.entities ?? {},
+    media: (raw.entities?.media ?? []).map(item => ({
+      id: item.id_str,
+      media_key: item.media_key,
+      type: item.type,
+      url: item.media_url_https,
+      short_url: item.url,
+      expanded_url: item.expanded_url,
+      alt_text: item.ext_alt_text,
+      width: item.original_info?.width,
+      height: item.original_info?.height,
+      sizes: item.sizes,
+      video_info: item.video_info,
+    })),
+    author: user && {
+      id: user.id_str,
+      name: user.name,
+      userName: user.screen_name,
+      profilePicture: user.profile_image_url_https,
+    },
+    replyCount: raw.reply_count,
+    retweetCount: raw.retweet_count,
+    likeCount: raw.favorite_count,
+    viewCount: raw.views_count,
+    conversationId: raw.conversation_id_str,
+    inReplyToId: raw.in_reply_to_status_id_str,
+    inReplyToUserId: raw.in_reply_to_user_id_str,
+    retweeted_tweet: fromSearch(raw.retweeted_status, depth + 1),
+    quoted_tweet: fromSearch(raw.quoted_status, depth + 1),
+  }
+}
+
+/**
+ * One page of a search, newest first, or for `Top` in X's own ranking.
+ *
+ * Asked of SocialData, not GetXAPI, whose own search turned every one down.
+ * Its tweets come in another shape and its pages end another way (no next
+ * cursor, rather than a `has_more`), so both are turned into GetXAPI's here.
+ */
 async function search(query, cursor, product = 'Latest') {
-  const params = new URLSearchParams({ q: query, product })
+  const params = new URLSearchParams({ query, type: product })
   if (cursor) params.set('cursor', cursor)
 
-  return request(`/tweet/advanced_search?${params}`)
+  const body = await request(`/search?${params}`)
+  const next = body.next_cursor || null
+
+  return {
+    tweets: (body.tweets ?? []).map(raw => fromSearch(raw)).filter(Boolean),
+    next_cursor: next,
+    has_more: Boolean(next),
+  }
 }
 
 /**

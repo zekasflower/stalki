@@ -41,6 +41,11 @@ export default defineConfig(({ mode }) => {
     console.warn('\n[stalki] GETXAPI_API_KEY is not set in .env.local, so lookups will fail.\n')
   }
 
+  // The search has a key of its own (see the proxy below).
+  if (!env.SOCIALDATA_API_KEY) {
+    console.warn('\n[stalki] SOCIALDATA_API_KEY is not set in .env.local, so searches (words, dates, another order) will fail.\n')
+  }
+
   return {
     plugins: [
       vue(),
@@ -88,6 +93,20 @@ export default defineConfig(({ mode }) => {
         // holds is readable by every visitor, so the browser asks this proxy
         // and the proxy adds the key. In production api/twitter.js does
         // this, and adds the lookup cap.
+        //
+        // The search alone is SocialData's, with a key of its own. It comes
+        // first: the first address that fits is the one used.
+        '/api/twitter/search': {
+          target: 'https://api.socialdata.tools',
+          changeOrigin: true,
+          rewrite: path => path.replace(/^\/api\/twitter/, '/twitter'),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq) => {
+              proxyReq.setHeader('Authorization', `Bearer ${env.SOCIALDATA_API_KEY ?? ''}`)
+              proxyReq.setHeader('Accept', 'application/json')
+            })
+          },
+        },
         '/api/twitter': {
           target: 'https://api.getxapi.com',
           changeOrigin: true,
