@@ -92,10 +92,11 @@ const TRIES = 2
  * an account's first page of tweets is looked at here. It is adult when:
  *
  *   - its bio or one of its own tweets links to an adult site, or
+ *   - its own words are sexual, or
  *   - enough of its pictures are sexual, or
  *   - its own words and one of its pictures both lean that way,
  *
- * the last two as OpenAI's moderation model judges them (free; its key is
+ * the last three as OpenAI's moderation model judges them (free; its key is
  * OPENAI_API_KEY in the host's settings). Such an account is written down in
  * the store, and from then on nothing of it is handed out: its profile, its
  * tweets and its search are turned down, for everyone. One that passed is
@@ -129,17 +130,23 @@ const LEANS = 0.3
 const WORDS_MOST = 4000
 
 // Where adult accounts send their visitors. A link to one, in the bio or in
-// a tweet of the account's own, says so by itself.
+// a tweet of the account's own, says so by itself. So does a link to a site
+// that says it in its own name, or sits under one of the adult endings.
 const ADULT_SITES = [
   'onlyfans.com', 'fansly.com', 'fanvue.com', 'loyalfans.com', 'justfor.fans', 'manyvids.com',
   'clips4sale.com', 'pornhub.com', 'xvideos.com', 'xhamster.com', 'chaturbate.com',
 ]
+const ADULT_NAMED = /porn/
+const ADULT_ENDINGS = ['xxx', 'porn', 'sex', 'adult']
 
 // All of it is asked at once, and together gets this long.
 const CHECK_MS = 4000
 
-// How long an account that passed is left alone, in seconds.
+// How long an account that passed is left alone, in seconds, and the
+// store's mark for it, before its id. The number in it changes when the
+// rules above do: those passed under the old ones are then looked at again.
 const CLEAN_FOR = 7 * 86_400
+const CLEAN = 'stalki:clean:2:id:'
 
 /*
  * What the model said of an account's words and pictures is kept for a day,
@@ -262,7 +269,7 @@ async function known(endpoint, one) {
 
   const results = await store(handle
     ? [['GET', `stalki:adult:name:${handle.toLowerCase()}`]]
-    : [['GET', `stalki:adult:id:${id}`], ['GET', `stalki:clean:id:${id}`]])
+    : [['GET', `stalki:adult:id:${id}`], ['GET', `${CLEAN}${id}`]])
 
   return {
     adult: Boolean(results?.[0]),
@@ -308,6 +315,8 @@ function toAdultSite(link) {
   }
 
   return ADULT_SITES.some(site => host === site || host.endsWith(`.${site}`))
+    || ADULT_NAMED.test(host)
+    || ADULT_ENDINGS.includes(host.split('.').pop())
 }
 
 /**
@@ -401,7 +410,10 @@ async function adult(text, key) {
     const judged = seen.filter(Boolean)
     const marked = judged.filter(picture => picture.sexual).length
 
-    found = (marked >= ADULT_FROM && marked >= judged.length * ADULT_SHARE)
+    // Many an adult account's pictures are tame (its own face, a video's
+    // first frame) while its words leave no doubt: those are enough.
+    found = Boolean(said?.sexual)
+      || (marked >= ADULT_FROM && marked >= judged.length * ADULT_SHARE)
       || (said?.score >= LEANS && judged.some(picture => picture.score >= LEANS))
     whole = judged.length === urls.length && Boolean(said || !words)
 
@@ -436,7 +448,7 @@ async function adult(text, key) {
     return true
   }
 
-  if (whole) await store([['SET', `stalki:clean:id:${id}`, '1', 'EX', CLEAN_FOR]])
+  if (whole) await store([['SET', `${CLEAN}${id}`, '1', 'EX', CLEAN_FOR]])
 
   return false
 }
