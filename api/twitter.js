@@ -17,7 +17,7 @@ import { getCache } from '@vercel/functions'
  * Each profile handed out is written down, with the visitor's country, for
  * the stats (api/stats.js): see STATS below.
  *
- * A good answer is kept for an hour, and whoever asks the same thing in that
+ * A good answer is kept for five minutes, and whoever asks the same thing in that
  * time gets the copy, which costs nothing: see COPIES below.
  *
  * vercel.json sends every /api/twitter/... address here, with the part after
@@ -164,8 +164,8 @@ const STATS_MS = 1000
 /*
  * The copies. Many visitors open the same accounts (one tweet sent thousands
  * to a single profile), and every lookup is paid for. So a good answer is
- * kept for an hour, and the next visitor asking the same thing gets the
- * copy: an account may be seen up to an hour behind.
+ * kept for five minutes, and the next visitor asking the same thing gets
+ * the copy: an account may be seen up to five minutes behind.
  *
  * They are kept in the host's own cache for functions (its Runtime Cache),
  * not in the store: the store's free plan counts every command, and the cap,
@@ -180,7 +180,7 @@ const STATS_MS = 1000
 const COPIES = 'stalki-lookups'
 
 // How long a copy is good for, in seconds.
-const COPY_FOR = 3600
+const COPY_FOR = 300
 
 // Reading or writing a copy gets this long. A lookup isn't held up for it,
 // and after one that failed the copies are left alone for a while, in
@@ -488,14 +488,16 @@ function copyName(endpoint, url) {
   if (asked.has('userName')) asked.set('userName', asked.get('userName').toLowerCase())
   asked.sort()
 
-  return `1:${endpoint}?${asked}`
+  // The number changes when what a copy is, or how long it is good for,
+  // does: older copies are then left to run out, and never handed out.
+  return `2:${endpoint}?${asked}`
 }
 
 /**
  * True when the service's answer is one to keep: it says what was asked for.
  * A failure isn't, nor an empty list. Now and then the service comes back
  * with nothing for an account that has plenty, and the app asks again
- * (src/api/twitter.js): a copy would answer it the same nothing for an hour.
+ * (src/api/twitter.js): a copy would answer it the same nothing until it ran out.
  */
 function worthKeeping(text) {
   let body
@@ -547,7 +549,7 @@ async function copied(name) {
 }
 
 /**
- * Keeps the service's `answer` under `name` for the next hour, if it is one
+ * Keeps the service's `answer` under `name` for a while (COPY_FOR), if it is one
  * to keep. Zipped, as the host counts a copy by its size. In the host's
  * dashboard it goes by its kind (`endpoint`), not by whose it is.
  */
@@ -655,7 +657,7 @@ export default async function handler(request, response) {
     if (query[name] != null) url.searchParams.set(name, one(name))
   }
 
-  // A copy from the last hour answers it, or else the service does.
+  // A copy from the last few minutes answers it, or else the service does.
   const name = copyName(endpoint, url)
   let answer = await copied(name)
   const fresh = !answer
