@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import { gunzipSync, gzipSync } from 'node:zlib'
+
+import { getCache } from '@vercel/functions'
 
 /**
  * The lookups' go-between, online: what the proxy in vite.config.js is in
@@ -13,6 +16,9 @@ import { createHash } from 'node:crypto'
  *
  * Each profile handed out is written down, with the visitor's country, for
  * the stats (api/stats.js): see STATS below.
+ *
+ * A good answer is kept for an hour, and whoever asks the same thing in that
+ * time gets the copy, which costs nothing: see COPIES below.
  *
  * vercel.json sends every /api/twitter/... address here, with the part after
  * it as `endpoint`.
@@ -155,7 +161,37 @@ const STATS = {
 // Writing a visit down gets this long. A profile isn't held up for it.
 const STATS_MS = 1000
 
+/*
+ * The copies. Many visitors open the same accounts (one tweet sent thousands
+ * to a single profile), and every lookup is paid for. So a good answer is
+ * kept for an hour, and the next visitor asking the same thing gets the
+ * copy: an account may be seen up to an hour behind.
+ *
+ * They are kept in the host's own cache for functions (its Runtime Cache),
+ * not in the store: the store's free plan counts every command, and the cap,
+ * the adult accounts and the stats need those. The host's is free up to a
+ * monthly allowance. Past it, or whenever it doesn't answer, a lookup goes
+ * to the service as it always did.
+ *
+ * A copy is only handed out from here, after the lookup was counted against
+ * the cap and the account looked up in the adult accounts, and a profile
+ * from a copy is written down for the stats like any other.
+ */
+const COPIES = 'stalki-lookups'
+
+// How long a copy is good for, in seconds.
+const COPY_FOR = 3600
+
+// Reading or writing a copy gets this long. A lookup isn't held up for it,
+// and after one that failed the copies are left alone for a while, in
+// milliseconds, so that a cache in trouble doesn't slow every lookup down.
+const COPY_MS = 1000
+const COPIES_REST = 60_000
+
 let warned = false
+
+// Until when the copies are left alone: see COPIES_REST.
+let restingUntil = 0
 
 /**
  * Runs `commands` on the store in one go and hands back their results, or
@@ -430,6 +466,107 @@ async function overCap(request) {
   }
 }
 
+/** `promise`, or a failure if it takes longer than a copy is given (COPY_MS). */
+function intime(promise) {
+  let timer
+
+  return Promise.race([
+    promise,
+    new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('too slow')), COPY_MS)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * What a lookup's copy is kept under: the lookup and what it asked for, as
+ * `url` has it. A handle is one account however it is typed.
+ */
+function copyName(endpoint, url) {
+  const asked = new URLSearchParams(url.searchParams)
+
+  if (asked.has('userName')) asked.set('userName', asked.get('userName').toLowerCase())
+  asked.sort()
+
+  return `1:${endpoint}?${asked}`
+}
+
+/**
+ * True when the service's answer is one to keep: it says what was asked for.
+ * A failure isn't, nor an empty list. Now and then the service comes back
+ * with nothing for an account that has plenty, and the app asks again
+ * (src/api/twitter.js): a copy would answer it the same nothing for an hour.
+ */
+function worthKeeping(text) {
+  let body
+
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return false
+  }
+
+  if (!body || typeof body !== 'object' || body.error) return false
+  if (body.status !== undefined && body.status !== 'success') return false
+  if (body.data?.unavailable) return false
+
+  const list = body.tweets ?? body.replies ?? body.data?.tweets
+
+  return Array.isArray(list) ? list.some(Boolean) : true
+}
+
+/**
+ * The copy kept under `name`, as ask() would have answered, or null when
+ * there is none (or the copies didn't answer).
+ */
+async function copied(name) {
+  if (Date.now() < restingUntil) return null
+
+  let kept
+
+  try {
+    kept = await intime(getCache({ namespace: COPIES }).get(name))
+  } catch (error) {
+    restingUntil = Date.now() + COPIES_REST
+    console.warn(`[stalki] The copies didn't answer (${error.message}), so they are left alone for a minute.`)
+    return null
+  }
+
+  if (typeof kept?.zip !== 'string') return null
+
+  // One that can't be read is passed over: the service is asked instead.
+  try {
+    return {
+      status: 200,
+      type: kept.type || 'application/json',
+      text: gunzipSync(Buffer.from(kept.zip, 'base64')).toString('utf8'),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Keeps the service's `answer` under `name` for the next hour, if it is one
+ * to keep. Zipped, as the host counts a copy by its size. In the host's
+ * dashboard it goes by its kind (`endpoint`), not by whose it is.
+ */
+async function keep(name, endpoint, answer) {
+  if (Date.now() < restingUntil) return
+  if (answer.status !== 200 || !worthKeeping(answer.text)) return
+
+  try {
+    await intime(getCache({ namespace: COPIES }).set(
+      name,
+      { type: answer.type, zip: gzipSync(answer.text).toString('base64') },
+      { ttl: COPY_FOR, name: endpoint },
+    ))
+  } catch (error) {
+    restingUntil = Date.now() + COPIES_REST
+    console.warn(`[stalki] A copy wasn't kept (${error.message}), so the copies are left alone for a minute.`)
+  }
+}
+
 /**
  * Asks the service for `url`, a second time if the first didn't get through
  * (see TRIES). The answer comes back read: its status, type and text. Why a
@@ -518,12 +655,17 @@ export default async function handler(request, response) {
     if (query[name] != null) url.searchParams.set(name, one(name))
   }
 
-  let answer
+  // A copy from the last hour answers it, or else the service does.
+  const name = copyName(endpoint, url)
+  let answer = await copied(name)
+  const fresh = !answer
 
-  try {
-    answer = await ask(url, key, endpoint)
-  } catch {
-    return response.status(502).json({ status: 'error', msg: 'Could not reach the lookup service.' })
+  if (fresh) {
+    try {
+      answer = await ask(url, key, endpoint)
+    } catch {
+      return response.status(502).json({ status: 'error', msg: 'Could not reach the lookup service.' })
+    }
   }
 
   const checker = (process.env.OPENAI_API_KEY ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim()
@@ -532,12 +674,19 @@ export default async function handler(request, response) {
     return response.status(404).json(ADULT)
   }
 
-  if (endpoint === 'user/info' && answer.status === 200) await visited(request, answer.text)
+  // Kept for the next visitor, and written down for the stats, at once. An
+  // adult account's answer got no further than the check above.
+  await Promise.all([
+    fresh ? keep(name, endpoint, answer) : null,
+    endpoint === 'user/info' && answer.status === 200 ? visited(request, answer.text) : null,
+  ])
 
-  // Passed on as it came, status and all: the app reads both.
+  // Passed on as it came, status and all: the app reads both. Nothing on the
+  // way keeps it: every lookup comes here, to be counted and checked.
   response.status(answer.status)
   response.setHeader('Content-Type', answer.type)
   response.setHeader('Cache-Control', 'no-store')
+  response.setHeader('X-Stalki-Copy', fresh ? 'miss' : 'hit')
 
   return response.send(answer.text)
 }
