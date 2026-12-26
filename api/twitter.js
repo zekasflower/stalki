@@ -14,8 +14,8 @@ import { getCache } from '@vercel/functions'
  *
  * Accounts whose pictures are adult content are not shown: see ADULT below.
  *
- * Each profile handed out is written down, with the visitor's country, for
- * the stats (api/stats.js): see STATS below.
+ * Each profile handed out is written down, with where and on what it was
+ * opened, for the stats (api/stats.js): see STATS below.
  *
  * A good answer is kept for five minutes, and whoever asks the same thing in that
  * time gets the copy, which costs nothing: see COPIES below.
@@ -37,6 +37,13 @@ const CAPS = [
   { who: 'visitor', seconds: 86_400, most: 400 },
   { who: 'everyone', seconds: 86_400, most: 40_000 },
 ]
+
+// Everyone's count of a day is the day's lookups, which the stats show
+// (api/stats.js): so it is kept this long, in seconds, where a visitor's
+// counts are dropped once their stretch of time is over. It is told so with
+// each visitor's first lookup of the day rather than with every lookup: the
+// store's plan counts every command.
+const LOOKUPS_KEPT = 400 * 86_400
 
 // Only what the app itself asks for (src/api/twitter.js), and only to read.
 // Anything else would be someone else spending the key.
@@ -173,18 +180,50 @@ const BY_HANDLE = { 'user/info': 'userName', 'user/tweets_and_replies': 'userNam
 const ADULT = { status: 'error', adult: true, msg: 'Adult accounts are not shown.' }
 
 /*
- * The stats: which accounts get looked up, and from where. Each profile
- * handed out is written down in the store: when it was last opened, how many
- * times, the top of it as a Targets row shows it, and one more visit for the
- * visitor's country (the host names it with every request). Nothing about
- * the visitor is kept. api/stats.js reads these back for the stats app.
+ * The stats: which accounts get looked up, from where, on what and when.
+ * Each profile handed out is written down in the store: when it was last
+ * opened, how many times, the top of it as a Targets row shows it, and one
+ * more visit for the hour it is, for the visitor's country and city (the
+ * host names both with every request) and for the kind of device they are
+ * on.
+ *
+ * With any lookup go what the app says of it (src/api/twitter.js): what was
+ * opened (USED), and once a visit where the visitor came from. So do a
+ * visitor's first lookup of the day, and the lookups that came to nothing:
+ * an account that isn't there, an adult one, one past the cap. The lookups
+ * of a day are the cap's own count of them, kept (LOOKUPS_KEPT).
+ *
+ * All of it is counts. Nothing about a visitor is kept. api/stats.js reads
+ * these back for the stats app.
+ *
+ * The store's plan counts every command, so each of these is one: an hour's
+ * visits are a day's too, and a device is its kind, browser and system in
+ * one name.
  */
 const STATS = {
   recent: 'stalki:stats:recent',
   visits: 'stalki:stats:visits',
   profiles: 'stalki:stats:profiles',
   countries: 'stalki:stats:countries',
+  // Profiles opened in an hour, by "2026-12-26T17" (UTC).
+  hours: 'stalki:stats:hours',
+  // Visitors in a day, by "2026-12-26" (UTC, as the cap's day is).
+  visitors: 'stalki:stats:visitors',
+  // Profiles opened from a city, by "EG|Cairo".
+  cities: 'stalki:stats:cities',
+  // Profiles opened on a kind of device, by "phone|Chrome|Android".
+  devices: 'stalki:stats:devices',
+  // Visits from a site, by its name ("google.com"), or "direct" for none.
+  sources: 'stalki:stats:sources',
+  // How many times each of USED was opened.
+  used: 'stalki:stats:used',
+  // Lookups that came to nothing: "missing", "adult" or "capped".
+  misses: 'stalki:stats:misses',
 }
+
+// What the app can say a lookup opened: the Media and Replies tabs, a
+// tweet's page, a search for words, dates picked, and the two other orders.
+const USED = ['media', 'replies', 'tweet', 'search', 'dates', 'oldest', 'popular']
 
 // Writing a visit down gets this long. A profile isn't held up for it.
 const STATS_MS = 1000
@@ -474,28 +513,127 @@ function adultOnce(id, text, key) {
   return look
 }
 
-/**
- * Writes down that a profile was handed out (see STATS): `text` is the
- * service's answer to user/info. Under the handle in small letters, so one
- * account typed two ways is one account.
- */
-async function visited(request, text) {
-  let profile
+/** The kind of device `agent` (a browser's own name for itself) is: "phone|Chrome|Android". */
+function device(agent) {
+  const said = String(agent ?? '')
 
+  const kind = /bot|crawl|spider|slurp|facebookexternalhit|preview/i.test(said) ? 'bot'
+    // An Android tablet is one that doesn't call itself mobile.
+    : /iPad|Tablet/.test(said) || (/Android/.test(said) && !/Mobile/.test(said)) ? 'tablet'
+      : /Mobi|iPhone|iPod|Android/.test(said) ? 'phone'
+        : 'desktop'
+
+  // An app's own browser first: it names the browser it is built on too.
+  const browser = [
+    ['Twitter app', /Twitter/],
+    ['Instagram app', /Instagram/],
+    ['Facebook app', /FBAN|FBAV|FB_IAB/],
+    ['TikTok app', /TikTok|musical_ly|Bytedance/i],
+    ['Edge', /EdgA?\/|EdgiOS\//],
+    ['Opera', /OPR\/|OPiOS|Opera/],
+    ['Samsung Internet', /SamsungBrowser/],
+    ['Firefox', /Firefox\/|FxiOS/],
+    ['Chrome', /Chrome\/|CriOS/],
+    ['Safari', /Safari\//],
+  ].find(([, sign]) => sign.test(said))?.[0] ?? 'Other'
+
+  const system = [
+    ['iOS', /iPhone|iPad|iPod/],
+    ['Android', /Android/],
+    ['Windows', /Windows/],
+    ['macOS', /Macintosh|Mac OS X/],
+    ['ChromeOS', /CrOS/],
+    ['Linux', /Linux/],
+  ].find(([, sign]) => sign.test(said))?.[0] ?? 'Other'
+
+  return `${kind}|${browser}|${system}`
+}
+
+/** The city a request came from, as the host names it: "EG|Cairo". Empty when it doesn't. */
+function place(request) {
+  const country = String(request.headers['x-vercel-ip-country'] ?? '').toUpperCase()
+  let city = ''
+
+  // The host sends it encoded, as an address would have it.
   try {
-    profile = JSON.parse(text)?.data
+    city = decodeURIComponent(String(request.headers['x-vercel-ip-city'] ?? ''))
   } catch {
-    return
+    // No city then.
   }
 
+  city = city.replace(/[|\p{Cc}]/gu, ' ').trim().slice(0, 60)
+
+  return /^[A-Z]{2}$/.test(country) && city ? `${country}|${city}` : ''
+}
+
+/**
+ * Where the app says a visitor came from (`X-Stalki-From`): a site's name,
+ * without its "www.", or "direct". Empty for anything that is neither.
+ */
+function cameFrom(said) {
+  const from = String(said ?? '').trim().toLowerCase().replace(/^www\./, '')
+
+  if (from === 'direct') return from
+
+  return from.includes('.') && /^[a-z0-9][a-z0-9.-]{0,60}[a-z0-9]$/.test(from) ? from : ''
+}
+
+/**
+ * What the app said with a lookup, for the stats, as the store's commands:
+ * where the visitor came from (`X-Stalki-From`, once a visit) and what they
+ * opened (`X-Stalki-Used`, of USED).
+ */
+function said(request) {
+  const from = cameFrom(request.headers['x-stalki-from'])
+  const opened = [...new Set(String(request.headers['x-stalki-used'] ?? '').split(',').map(what => what.trim()))]
+    .filter(what => USED.includes(what))
+
+  return [
+    ...(from ? [['ZINCRBY', STATS.sources, 1, from]] : []),
+    ...opened.map(what => ['HINCRBY', STATS.used, what, 1]),
+  ]
+}
+
+/** One more visitor today, as the store's command. */
+const visitor = () => ['HINCRBY', STATS.visitors, new Date().toISOString().slice(0, 10), 1]
+
+/** One more lookup that came to nothing, of this `kind` (see STATS), as the store's command. */
+const missed = kind => ['HINCRBY', STATS.misses, kind, 1]
+
+/**
+ * What a profile's `answer` (the service's, to user/info) adds to the stats,
+ * as the store's commands: a profile handed out (see STATS), under the
+ * handle in small letters, so one account typed two ways is one account. Or
+ * an account that isn't there: the service says so, or hands out a profile
+ * with nothing in it (a suspended account's).
+ */
+function profiled(request, answer) {
+  let body = null
+
+  try {
+    body = JSON.parse(answer.text)
+  } catch {
+    // Says nothing either way.
+  }
+
+  const profile = body?.data
   const handle = String(profile?.userName ?? '')
-  if (!/^\w{1,15}$/.test(handle)) return
+
+  if (answer.status !== 200 || !/^\w{1,15}$/.test(handle)) {
+    const gone = answer.status === 404
+      || (answer.status === 200 && Boolean(profile?.unavailable))
+      || /not found|could not find/i.test(String(body?.error ?? body?.msg ?? body?.message ?? ''))
+
+    return gone ? [missed('missing')] : []
+  }
 
   const key = handle.toLowerCase()
   const country = String(request.headers['x-vercel-ip-country'] ?? '').toUpperCase()
+  const city = place(request)
+  const now = Date.now()
 
-  await store([
-    ['ZADD', STATS.recent, Math.floor(Date.now() / 1000), key],
+  return [
+    ['ZADD', STATS.recent, Math.floor(now / 1000), key],
     ['ZINCRBY', STATS.visits, 1, key],
     ['HSET', STATS.profiles, key, JSON.stringify({
       handle,
@@ -505,12 +643,22 @@ async function visited(request, text) {
       bio: profile.description ?? '',
     })],
     ...(/^[A-Z]{2}$/.test(country) ? [['ZINCRBY', STATS.countries, 1, country]] : []),
-  ], STATS_MS)
+    ['HINCRBY', STATS.hours, new Date(now).toISOString().slice(0, 13), 1],
+    ...(city ? [['ZINCRBY', STATS.cities, 1, city]] : []),
+    ['HINCRBY', STATS.devices, device(request.headers['user-agent']), 1],
+  ]
+}
+
+/** Writes `commands` down for the stats, if there are any. A lookup isn't held up for it. */
+async function write(commands) {
+  if (commands.length) await store(commands, STATS_MS)
 }
 
 /**
- * Counts this lookup against every cap, and says how many seconds to wait
- * if one is passed, or nothing if it may go ahead.
+ * Counts this lookup against every cap, and says how many seconds to `wait`
+ * if one is passed, or nothing if it may go ahead. Also whether it is the
+ * visitor's `first` of the day, which the stats count (see STATS), and the
+ * key of the `day`'s lookups (see LOOKUPS_KEPT).
  *
  * Each count is a key named for its stretch of time, so it starts again by
  * itself when the next stretch does, and the store drops the old one. A
@@ -520,7 +668,7 @@ async function overCap(request) {
   if (!STORE_URL || !STORE_TOKEN) {
     if (!warned) console.warn('[stalki] No store for the lookup cap is connected, so lookups are not capped.')
     warned = true
-    return null
+    return { wait: null, first: false, day: null }
   }
 
   const address = String(request.headers['x-forwarded-for'] ?? request.headers['x-real-ip'] ?? '')
@@ -532,32 +680,43 @@ async function overCap(request) {
     `stalki:cap:${cap.who === 'visitor' ? visitor : 'everyone'}:${cap.seconds}:${Math.floor(now / cap.seconds)}`
   ))
 
+  // Where each count's answer is among the commands' answers.
+  const commands = []
+  const counts = CAPS.map((cap, index) => {
+    commands.push(['INCR', keys[index]])
+    if (cap.who === 'visitor') commands.push(['EXPIRE', keys[index], cap.seconds])
+
+    return commands.length - (cap.who === 'visitor' ? 2 : 1)
+  })
+
   try {
     const answer = await fetch(`${STORE_URL}/pipeline`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${STORE_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(keys.flatMap((key, index) => [
-        ['INCR', key],
-        ['EXPIRE', key, CAPS[index].seconds],
-      ])),
+      body: JSON.stringify(commands),
       signal: AbortSignal.timeout(STORE_MS),
     })
 
     if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
 
     const results = await answer.json()
+    const count = index => results[counts[index]]?.result
     let wait = 0
 
     CAPS.forEach((cap, index) => {
-      if (results[index * 2]?.result > cap.most) {
+      if (count(index) > cap.most) {
         wait = Math.max(wait, cap.seconds - (now % cap.seconds))
       }
     })
 
-    return wait || null
+    return {
+      wait: wait || null,
+      first: count(CAPS.findIndex(cap => cap.who === 'visitor' && cap.seconds === 86_400)) === 1,
+      day: keys[CAPS.findIndex(cap => cap.who === 'everyone' && cap.seconds === 86_400)] ?? null,
+    }
   } catch (error) {
     console.warn(`[stalki] The lookup cap's store didn't answer (${error.message}), so this lookup wasn't counted.`)
-    return null
+    return { wait: null, first: false, day: null }
   }
 }
 
@@ -746,16 +905,28 @@ export default async function handler(request, response) {
   }
 
   // Counted, and looked up in the adult accounts, at once: see known().
-  const [wait, account] = await Promise.all([overCap(request), known(endpoint, one)])
+  const [{ wait, first, day }, account] = await Promise.all([overCap(request), known(endpoint, one)])
 
-  // Read by the app as too many lookups.
+  // For the stats: a visitor's first lookup of the day is one more visitor,
+  // and the day's lookups are kept (see LOOKUPS_KEPT).
+  const newcomer = first ? [visitor(), ...(day ? [['EXPIRE', day, LOOKUPS_KEPT]] : [])] : []
+
+  // Read by the app as too many lookups. What the app said with one isn't
+  // written down: whoever is past the cap could go on saying it for nothing.
   if (wait) {
+    await write([...newcomer, missed('capped')])
+
     response.setHeader('Retry-After', String(wait))
     return response.status(429).json({ status: 'error', msg: 'Too many lookups.' })
   }
 
+  // Written down whatever becomes of the lookup.
+  const notes = [...newcomer, ...said(request)]
+
   // An adult account is turned down before anything is spent on it.
   if (account.adult) {
+    await write([...notes, missed('adult')])
+
     return response.status(404).json(ADULT)
   }
 
@@ -774,6 +945,8 @@ export default async function handler(request, response) {
     try {
       answer = await ask(url, key, endpoint)
     } catch {
+      await write(notes)
+
       return response.status(502).json({ status: 'error', msg: 'Could not reach the lookup service.' })
     }
   }
@@ -781,6 +954,8 @@ export default async function handler(request, response) {
   const checker = (process.env.OPENAI_API_KEY ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim()
 
   if (checker && !account.checked && answer.status === 200 && await adultOnce(one('userId'), answer.text, checker)) {
+    await write([...notes, missed('adult')])
+
     return response.status(404).json(ADULT)
   }
 
@@ -788,7 +963,7 @@ export default async function handler(request, response) {
   // adult account's answer got no further than the check above.
   await Promise.all([
     fresh ? keep(name, endpoint, answer) : null,
-    endpoint === 'user/info' && answer.status === 200 ? visited(request, answer.text) : null,
+    write([...notes, ...(endpoint === 'user/info' ? profiled(request, answer) : [])]),
   ])
 
   // Passed on as it came, status and all: the app reads both. Nothing on the

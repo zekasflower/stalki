@@ -30,6 +30,11 @@ function preloadFont() {
 }
 
 // https://vite.dev/config/
+// What the app says with a lookup for the stats (src/api/twitter.js). It is
+// said to api/twitter.js, which this proxy stands in for: the services
+// themselves are not told.
+const forOurs = ['x-stalki-from', 'x-stalki-used']
+
 export default defineConfig(({ mode }) => {
   // Loaded with an empty prefix so non-VITE_ variables come through too. These
   // stay in the Node process — nothing here is inlined into the client bundle.
@@ -104,6 +109,7 @@ export default defineConfig(({ mode }) => {
             proxy.on('proxyReq', (proxyReq) => {
               proxyReq.setHeader('Authorization', `Bearer ${env.SOCIALDATA_API_KEY ?? ''}`)
               proxyReq.setHeader('Accept', 'application/json')
+              forOurs.forEach(name => proxyReq.removeHeader(name))
             })
           },
         },
@@ -114,6 +120,7 @@ export default defineConfig(({ mode }) => {
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq) => {
               proxyReq.setHeader('Authorization', `Bearer ${env.GETXAPI_API_KEY ?? ''}`)
+              forOurs.forEach(name => proxyReq.removeHeader(name))
             })
           },
         },

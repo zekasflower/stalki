@@ -315,6 +315,76 @@ function normalizeTweet(raw, depth = 0) {
   }
 }
 
+/*
+ * For the stats (api/twitter.js, STATS there). The next lookup says, once,
+ * what was opened since the last one, and the first lookup of a visit says
+ * where the visitor came from: the site's name and no more of its address.
+ * Both are only counted.
+ */
+const opened = new Set()
+
+// That a visit has said where it came from is kept for as long as its tab
+// is, so a reload doesn't say it again.
+const FROM_SAID_KEY = 'stalki:from-said'
+let fromSaid = false
+
+/**
+ * Notes what the first page of a feed opened: the feed itself (`what`, if
+ * it is one the stats count), a search for words, dates picked, and an
+ * order other than newest first.
+ */
+function note(what, { cursor, text, since, until, order } = {}) {
+  if (cursor) return
+
+  if (what) opened.add(what)
+  if (searchWords(text)) opened.add('search')
+  if (since != null || until != null) opened.add('dates')
+  if (order === 'oldest' || order === 'popular') opened.add(order)
+}
+
+/**
+ * Where the visitor came from, the first time it is asked in a visit: the
+ * name of the site that sent them, or "direct". Nothing after that.
+ */
+function cameFrom() {
+  if (fromSaid) return null
+  fromSaid = true
+
+  try {
+    if (sessionStorage.getItem(FROM_SAID_KEY)) return null
+    sessionStorage.setItem(FROM_SAID_KEY, '1')
+  } catch {
+    // Nowhere to keep it (a private window, say): once a page then.
+  }
+
+  let site = ''
+
+  try {
+    site = document.referrer ? new URL(document.referrer).hostname : ''
+  } catch {
+    // An address that can't be read is none.
+  }
+
+  // From another page of this site: the visit began there, and where it
+  // came from isn't known here.
+  if (site === location.hostname) return null
+
+  return site || 'direct'
+}
+
+/** What a lookup says for the stats, as its headers. Said once: see above. */
+function saying() {
+  const headers = {}
+  const from = cameFrom()
+
+  if (from) headers['X-Stalki-From'] = from
+  if (opened.size) headers['X-Stalki-Used'] = [...opened].join(',')
+
+  opened.clear()
+
+  return headers
+}
+
 // How many times a lookup is asked before giving up, and the wait between.
 const TRIES = 3
 const TRY_WAIT = 1500
@@ -340,7 +410,7 @@ async function request(path) {
 async function ask(path) {
   let response
   try {
-    response = await fetch(`${BASE_URL}${path}`)
+    response = await fetch(`${BASE_URL}${path}`, { headers: saying() })
   } catch {
     throw new TwitterApiError('Could not reach the lookup service. Check your connection.', 'network')
   }
@@ -780,6 +850,8 @@ async function accountPage(handle, filters, { cursor, text, ...rest }) {
  * their replies to other people, as the timeline has it.
  */
 export async function searchTweets(handle, { cursor, text, since, until, order, joined, count } = {}) {
+  note(null, { cursor, text, since, until, order })
+
   const { raws, nextCursor, hidden } = await accountPage(
     handle,
     '(filter:self_threads OR -filter:replies)',
@@ -808,6 +880,8 @@ function asItComes({ text, since, until, order }) {
  * for, so a profile that is only looked at doesn't pay for it.
  */
 export async function fetchMedia(handle, { cursor, text, since, until, order, joined, count } = {}) {
+  note('media', { cursor, text, since, until, order })
+
   if (asItComes({ text, since, until, order })) {
     const params = new URLSearchParams({ userName: handle })
     if (cursor) params.set('cursor', cursor)
@@ -884,6 +958,8 @@ const ABOVE_LOOKUPS = 6
  * words, and can be older.
  */
 export async function fetchReplies(handle, { cursor, text, since, until, order, joined, count } = {}) {
+  note('replies', { cursor, text, since, until, order })
+
   const { raws, nextCursor, hidden } = asItComes({ text, since, until, order })
     ? await repliesAsTheyCome(handle, cursor)
     : await accountPage(handle, 'filter:replies', { cursor, text, order, since, until, joined, count })
@@ -953,6 +1029,8 @@ export async function fetchReplies(handle, { cursor, text, since, until, order, 
  * a tweet the replies came with isn't asked for again.
  */
 export async function fetchConversation(tweet) {
+  opened.add('tweet')
+
   const body = await request(`/tweet/replies?id=${encodeURIComponent(tweet.id)}`)
 
   const all = []
