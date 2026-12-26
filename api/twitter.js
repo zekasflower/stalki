@@ -121,11 +121,12 @@ const ADULT_FROM = 3
 const ADULT_SHARE = 1 / 3
 
 // Many an adult account keeps its timeline tamer than that, and the model
-// calls nothing on it sexual, but scores it well above anyone else's: a
-// clean account's words and pictures score next to nothing. From this score
-// a text or a picture leans sexual.
-const LEANS = 0.3
-
+// calls nothing on it sexual, but scores it well above anyone else's. From
+// this score a text or a picture leans sexual. Where it sits comes from real
+// accounts: three adult ones' words scored 0.21, 0.60 and 0.96 and their top
+// picture 0.18, 0.56 and 0.60, while the words of seven others (sports,
+// fashion and swimwear among them) scored 0.02 at most.
+const LEANS = 0.15
 // The words judged: the account's name, bio and own tweets, up to this long.
 const WORDS_MOST = 4000
 
@@ -146,7 +147,7 @@ const CHECK_MS = 4000
 // store's mark for it, before its id. The number in it changes when the
 // rules above do: those passed under the old ones are then looked at again.
 const CLEAN_FOR = 7 * 86_400
-const CLEAN = 'stalki:clean:2:id:'
+const CLEAN = 'stalki:clean:3:id:'
 
 /*
  * What the model said of an account's words and pictures is kept for a day,
