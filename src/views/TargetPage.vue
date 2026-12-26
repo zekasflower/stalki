@@ -44,7 +44,9 @@ const title = computed(() => {
     return `${name} on Twitter${text ? `: "${text}"` : ''} / ${SITE_NAME}`
   }
 
-  return account
+  // An adult account's profile may be here (it is found out by its first
+  // tweets), and its name is not shown either.
+  return account && status.value !== 'adult'
     ? `${account.name || account.handle} (@${account.handle}) / ${SITE_NAME}`
     : SITE_NAME
 })
@@ -307,7 +309,7 @@ const sortUi = {
     <!-- No profile to show, so the feed column stands alone, centred, with
          the form to look up someone else. -->
     <div
-      v-if="status === 'not-found' || status === 'failed'"
+      v-if="status === 'not-found' || status === 'adult' || status === 'failed'"
       class="w-full max-w-150 mx-auto flex flex-col gap-y-6"
     >
       <StalkForm variant="mini" />
@@ -319,6 +321,11 @@ const sortUi = {
         <template v-if="status === 'not-found'">
           <p>@{{ username }} isn’t on Twitter</p>
           <p class="text-sm text-muted">Check the username and try again.</p>
+        </template>
+
+        <template v-else-if="status === 'adult'">
+          <p>@{{ username }}? That’s haram, bro</p>
+          <p class="text-sm text-muted">Lower your gaze. We don’t show adult accounts.</p>
         </template>
 
         <template v-else>

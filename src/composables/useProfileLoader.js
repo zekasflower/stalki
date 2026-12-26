@@ -30,6 +30,7 @@ export function useProfileLoader(username, tweetId) {
    *              they have the feed's own shimmer, so the profile doesn't
    *              wait for them.
    *   not-found  there is no such account
+   *   adult      it is an adult account, which isn't shown (api/twitter.js)
    *   failed     the lookup went wrong some other way, the profile's or its
    *              first tweets'
    *
@@ -37,7 +38,7 @@ export function useProfileLoader(username, tweetId) {
    * that has since been left.
    */
   const status = computed(() => {
-    if (failure.value) return failure.value === 'not-found' ? 'not-found' : 'failed'
+    if (failure.value) return ['not-found', 'adult'].includes(failure.value) ? failure.value : 'failed'
 
     return profile.value ? 'ready' : 'loading'
   })

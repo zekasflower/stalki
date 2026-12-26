@@ -363,8 +363,13 @@ async function ask(path) {
     throw new TwitterApiError('The lookup service is rate limiting us. Try again shortly.', 'rate-limited')
   }
 
-  // An account or a tweet that isn't there.
+  // An account or a tweet that isn't there. An adult account is answered
+  // the same way by our own go-between (api/twitter.js), which says so.
   if (response.status === 404) {
+    const body = await response.json().catch(() => null)
+
+    if (body?.adult) throw new TwitterApiError('Adult accounts are not shown.', 'adult')
+
     throw new TwitterApiError('Not found on Twitter.', 'not-found')
   }
 

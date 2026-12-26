@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto'
  * The search alone is asked of SocialData instead (GetXAPI's own turned
  * every search down), with its key, SOCIALDATA_API_KEY, kept the same way.
  *
+ * Accounts whose pictures are adult content are not shown: see ADULT below.
+ *
  * vercel.json sends every /api/twitter/... address here, with the part after
  * it as `endpoint`.
  */
@@ -76,7 +78,243 @@ const STORE_MS = 3000
 const TRY_MS = 8000
 const TRIES = 2
 
+/*
+ * Adult accounts. Neither service says which accounts post adult content, so
+ * an account's first page of tweets is looked at here. It is adult when:
+ *
+ *   - its bio or one of its own tweets links to an adult site, or
+ *   - enough of its pictures are sexual, or
+ *   - its own words and one of its pictures both lean that way,
+ *
+ * the last two as OpenAI's moderation model judges them (free; its key is
+ * OPENAI_API_KEY in the host's settings). Such an account is written down in
+ * the store, and from then on nothing of it is handed out: its profile, its
+ * tweets and its search are turned down, for everyone. One that passed is
+ * written down too, for a while, so it isn't looked at again on every visit.
+ *
+ * Without the key or the store nothing is checked, and a check that fails or
+ * takes too long lets the tweets through: it is asked again the next time.
+ */
+const MODERATION = 'https://api.openai.com/v1/moderations'
+
+// The pictures looked at: the account's own picture and banner, then its
+// tweets' (a video's is its still), as many as this.
+const PICTURES_MOST = 8
+
+// An account is adult with this many of them sexual, being this share of
+// those the model judged: a couple among many is anyone's timeline.
+const ADULT_FROM = 3
+const ADULT_SHARE = 1 / 3
+
+// Many an adult account keeps its timeline tamer than that, and the model
+// calls nothing on it sexual, but scores it well above anyone else's: a
+// clean account's words and pictures score next to nothing. From this score
+// a text or a picture leans sexual.
+const LEANS = 0.3
+
+// The words judged: the account's name, bio and own tweets, up to this long.
+const WORDS_MOST = 4000
+
+// Where adult accounts send their visitors. A link to one, in the bio or in
+// a tweet of the account's own, says so by itself.
+const ADULT_SITES = [
+  'onlyfans.com', 'fansly.com', 'fanvue.com', 'loyalfans.com', 'justfor.fans', 'manyvids.com',
+  'clips4sale.com', 'pornhub.com', 'xvideos.com', 'xhamster.com', 'chaturbate.com',
+]
+
+// All of it is asked at once, and together gets this long.
+const CHECK_MS = 4000
+
+// How long an account that passed is left alone, in seconds.
+const CLEAN_FOR = 7 * 86_400
+
+// The lookups that are about one account, and the parameter naming it.
+const BY_HANDLE = { 'user/info': 'userName', 'user/tweets_and_replies': 'userName', 'user/media': 'userName' }
+
+// What an adult account's lookups are answered with: read by the app
+// (src/api/twitter.js) as an account that is there and isn't shown.
+const ADULT = { status: 'error', adult: true, msg: 'Adult accounts are not shown.' }
+
 let warned = false
+
+/**
+ * Runs `commands` on the store in one go and hands back their results, or
+ * null with no store or one that didn't answer.
+ */
+async function store(commands) {
+  if (!STORE_URL || !STORE_TOKEN) return null
+
+  try {
+    const answer = await fetch(`${STORE_URL}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${STORE_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(STORE_MS),
+    })
+
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
+
+    return (await answer.json()).map(one => one?.result ?? null)
+  } catch (error) {
+    console.warn(`[stalki] The store didn't answer (${error.message}).`)
+    return null
+  }
+}
+
+/**
+ * What the store has written down about the account a lookup is about:
+ * `adult` when it is one, `checked` when it needn't be looked at now (it is
+ * adult, it passed lately, or this lookup isn't the one that is looked at).
+ *
+ * The profile and the search name the account by its handle and the
+ * timeline by its id, so an adult account is written down under both.
+ */
+async function known(endpoint, one) {
+  const handle = endpoint === 'search'
+    ? /(?:^|\s)from:(\w{1,15})(?=\s|$)/i.exec(one('query'))?.[1]
+    : one(BY_HANDLE[endpoint] ?? '')
+  const id = endpoint === 'user/tweets' ? one('userId') : ''
+
+  if (!handle && !id) return { adult: false, checked: true }
+
+  const results = await store(handle
+    ? [['GET', `stalki:adult:name:${handle.toLowerCase()}`]]
+    : [['GET', `stalki:adult:id:${id}`], ['GET', `stalki:clean:id:${id}`]])
+
+  return {
+    adult: Boolean(results?.[0]),
+    // Only the first page of the timeline is looked at.
+    checked: !id || Boolean(one('cursor')) || !results || Boolean(results[0] ?? results[1]),
+  }
+}
+
+/** The account a first page of tweets is of, as one of its own tweets has it. */
+function owner(body) {
+  return (body.tweets ?? []).find(tweet => String(tweet?.author?.id) === String(body.userId))?.author
+}
+
+/** The pictures to look at on a first page of tweets, as addresses. */
+function pictures(body) {
+  const found = new Set()
+  const tweets = (body.tweets ?? []).filter(Boolean)
+  const own = owner(body)
+
+  // The banner comes with no size: this one is plenty to judge by.
+  if (own?.profilePicture) found.add(own.profilePicture.replace(/_normal(\.\w+)$/, '_400x400$1'))
+  if (own?.coverPicture) found.add(`${own.coverPicture.replace(/\/$/, '')}/600x200`)
+
+  for (const tweet of tweets) {
+    for (const from of [tweet, tweet.retweeted_tweet, tweet.quoted_tweet]) {
+      for (const item of from?.media ?? []) {
+        if (/^https:\/\/pbs\.twimg\.com\/.+\.(jpe?g|png|webp)$/i.test(item?.url ?? '')) found.add(`${item.url}?name=small`)
+      }
+    }
+  }
+
+  return [...found].slice(0, PICTURES_MOST)
+}
+
+/** True when `link` goes to one of the adult sites. */
+function toAdultSite(link) {
+  let host
+
+  try {
+    host = new URL(link).hostname.toLowerCase()
+  } catch {
+    return false
+  }
+
+  return ADULT_SITES.some(site => host === site || host.endsWith(`.${site}`))
+}
+
+/**
+ * What the model makes of `input`, a picture or a text: whether it calls it
+ * sexual, and its score for that. Null if it didn't say.
+ */
+async function judge(input, key, signal) {
+  try {
+    const answer = await fetch(MODERATION, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'omni-moderation-latest', input: [input] }),
+      signal,
+    })
+
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
+
+    const result = (await answer.json()).results?.[0]
+    if (!result?.categories) return null
+
+    return {
+      sexual: Boolean(result.categories.sexual || result.categories['sexual/minors']),
+      score: Math.max(result.category_scores?.sexual ?? 0, result.category_scores?.['sexual/minors'] ?? 0),
+    }
+  } catch (error) {
+    if (!signal.aborted) console.warn(`[stalki] The adult check didn't answer (${error.message}).`)
+    return null
+  }
+}
+
+/**
+ * Looks at the first page of an account's tweets, as the service sent it,
+ * and says whether the account is adult (see ADULT_SITES, ADULT_FROM and
+ * LEANS). Either way it is written down, so the next lookup knows without
+ * looking (see known()). A page that wasn't judged whole is not written down
+ * as passed.
+ */
+async function adult(text, key) {
+  let body
+
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return false
+  }
+
+  const id = String(body?.userId ?? '')
+  if (!id) return false
+
+  const own = owner(body)
+  const tweets = (body.tweets ?? []).filter(tweet => tweet && !tweet.retweeted_tweet && String(tweet.author?.id) === id)
+  const links = [own?.website, ...tweets.flatMap(tweet => (tweet.entities?.urls ?? []).map(link => link?.expanded_url))]
+
+  let found = links.some(link => link && toAdultSite(link))
+  let whole = true
+
+  if (!found) {
+    const urls = pictures(body)
+    const words = [own?.name, own?.description, ...tweets.map(tweet => tweet.text)].filter(Boolean).join('\n').slice(0, WORDS_MOST)
+    const signal = AbortSignal.timeout(CHECK_MS)
+
+    const [said, ...seen] = await Promise.all([
+      words ? judge({ type: 'text', text: words }, key, signal) : null,
+      ...urls.map(url => judge({ type: 'image_url', image_url: { url } }, key, signal)),
+    ])
+
+    const judged = seen.filter(Boolean)
+    const marked = judged.filter(picture => picture.sexual).length
+
+    found = (marked >= ADULT_FROM && marked >= judged.length * ADULT_SHARE)
+      || (said?.score >= LEANS && judged.some(picture => picture.score >= LEANS))
+    whole = judged.length === urls.length && Boolean(said || !words)
+  }
+
+  if (found) {
+    // The page is asked for by id, and doesn't always say whose it is.
+    const handle = String(body.userName ?? own?.userName ?? '').toLowerCase()
+
+    await store([
+      ['SET', `stalki:adult:id:${id}`, '1'],
+      ...(handle ? [['SET', `stalki:adult:name:${handle}`, '1']] : []),
+    ])
+
+    return true
+  }
+
+  if (whole) await store([['SET', `stalki:clean:id:${id}`, '1', 'EX', CLEAN_FOR]])
+
+  return false
+}
 
 /**
  * Counts this lookup against every cap, and says how many seconds to wait
@@ -199,12 +437,18 @@ export default async function handler(request, response) {
     return response.status(401).json({ status: 'error', msg: 'The lookup key is not set.' })
   }
 
-  const wait = await overCap(request)
+  // Counted, and looked up in the adult accounts, at once: see known().
+  const [wait, account] = await Promise.all([overCap(request), known(endpoint, one)])
 
   // Read by the app as too many lookups.
   if (wait) {
     response.setHeader('Retry-After', String(wait))
     return response.status(429).json({ status: 'error', msg: 'Too many lookups.' })
+  }
+
+  // An adult account is turned down before anything is spent on it.
+  if (account.adult) {
+    return response.status(404).json(ADULT)
   }
 
   const url = new URL(`${searching ? SEARCH_API : API}/${endpoint}`)
@@ -219,6 +463,12 @@ export default async function handler(request, response) {
     answer = await ask(url, key, endpoint)
   } catch {
     return response.status(502).json({ status: 'error', msg: 'Could not reach the lookup service.' })
+  }
+
+  const checker = (process.env.OPENAI_API_KEY ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim()
+
+  if (checker && !account.checked && answer.status === 200 && await adult(answer.text, checker)) {
+    return response.status(404).json(ADULT)
   }
 
   // Passed on as it came, status and all: the app reads both.
