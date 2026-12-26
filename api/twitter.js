@@ -11,6 +11,9 @@ import { createHash } from 'node:crypto'
  *
  * Accounts whose pictures are adult content are not shown: see ADULT below.
  *
+ * Each profile handed out is written down, with the visitor's country, for
+ * the stats (api/stats.js): see STATS below.
+ *
  * vercel.json sends every /api/twitter/... address here, with the part after
  * it as `endpoint`.
  */
@@ -135,13 +138,30 @@ const BY_HANDLE = { 'user/info': 'userName', 'user/tweets_and_replies': 'userNam
 // (src/api/twitter.js) as an account that is there and isn't shown.
 const ADULT = { status: 'error', adult: true, msg: 'Adult accounts are not shown.' }
 
+/*
+ * The stats: which accounts get looked up, and from where. Each profile
+ * handed out is written down in the store: when it was last opened, how many
+ * times, the top of it as a Targets row shows it, and one more visit for the
+ * visitor's country (the host names it with every request). Nothing about
+ * the visitor is kept. api/stats.js reads these back for the stats app.
+ */
+const STATS = {
+  recent: 'stalki:stats:recent',
+  visits: 'stalki:stats:visits',
+  profiles: 'stalki:stats:profiles',
+  countries: 'stalki:stats:countries',
+}
+
+// Writing a visit down gets this long. A profile isn't held up for it.
+const STATS_MS = 1000
+
 let warned = false
 
 /**
  * Runs `commands` on the store in one go and hands back their results, or
- * null with no store or one that didn't answer.
+ * null with no store or one that didn't answer within `ms`.
  */
-async function store(commands) {
+async function store(commands, ms = STORE_MS) {
   if (!STORE_URL || !STORE_TOKEN) return null
 
   try {
@@ -149,7 +169,7 @@ async function store(commands) {
       method: 'POST',
       headers: { Authorization: `Bearer ${STORE_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(commands),
-      signal: AbortSignal.timeout(STORE_MS),
+      signal: AbortSignal.timeout(ms),
     })
 
     if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
@@ -303,9 +323,16 @@ async function adult(text, key) {
     // The page is asked for by id, and doesn't always say whose it is.
     const handle = String(body.userName ?? own?.userName ?? '').toLowerCase()
 
+    // Its profile was handed out before this page was looked at, and written
+    // down for the stats then: it leaves them too.
     await store([
       ['SET', `stalki:adult:id:${id}`, '1'],
-      ...(handle ? [['SET', `stalki:adult:name:${handle}`, '1']] : []),
+      ...(handle ? [
+        ['SET', `stalki:adult:name:${handle}`, '1'],
+        ['ZREM', STATS.recent, handle],
+        ['ZREM', STATS.visits, handle],
+        ['HDEL', STATS.profiles, handle],
+      ] : []),
     ])
 
     return true
@@ -314,6 +341,40 @@ async function adult(text, key) {
   if (whole) await store([['SET', `stalki:clean:id:${id}`, '1', 'EX', CLEAN_FOR]])
 
   return false
+}
+
+/**
+ * Writes down that a profile was handed out (see STATS): `text` is the
+ * service's answer to user/info. Under the handle in small letters, so one
+ * account typed two ways is one account.
+ */
+async function visited(request, text) {
+  let profile
+
+  try {
+    profile = JSON.parse(text)?.data
+  } catch {
+    return
+  }
+
+  const handle = String(profile?.userName ?? '')
+  if (!/^\w{1,15}$/.test(handle)) return
+
+  const key = handle.toLowerCase()
+  const country = String(request.headers['x-vercel-ip-country'] ?? '').toUpperCase()
+
+  await store([
+    ['ZADD', STATS.recent, Math.floor(Date.now() / 1000), key],
+    ['ZINCRBY', STATS.visits, 1, key],
+    ['HSET', STATS.profiles, key, JSON.stringify({
+      handle,
+      name: profile.name ?? '',
+      picture: profile.profilePicture ?? '',
+      banner: profile.coverPicture ?? '',
+      bio: profile.description ?? '',
+    })],
+    ...(/^[A-Z]{2}$/.test(country) ? [['ZINCRBY', STATS.countries, 1, country]] : []),
+  ], STATS_MS)
 }
 
 /**
@@ -470,6 +531,8 @@ export default async function handler(request, response) {
   if (checker && !account.checked && answer.status === 200 && await adult(answer.text, checker)) {
     return response.status(404).json(ADULT)
   }
+
+  if (endpoint === 'user/info' && answer.status === 200) await visited(request, answer.text)
 
   // Passed on as it came, status and all: the app reads both.
   response.status(answer.status)
