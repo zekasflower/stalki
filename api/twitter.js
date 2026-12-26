@@ -103,6 +103,10 @@ const TRIES = 2
  *
  * Without the key or the store nothing is checked, and a check that fails or
  * takes too long lets the tweets through: it is asked again the next time.
+ *
+ * The model's key allows only so many requests (on OpenAI's free plan, so
+ * many a day), and a busy day uses them up. So none is spent twice: see
+ * JUDGED below.
  */
 const MODERATION = 'https://api.openai.com/v1/moderations'
 
@@ -136,6 +140,22 @@ const CHECK_MS = 4000
 
 // How long an account that passed is left alone, in seconds.
 const CLEAN_FOR = 7 * 86_400
+
+/*
+ * What the model said of an account's words and pictures is kept for a day,
+ * with the copies (in the host's cache for functions). A check that couldn't
+ * finish, the model having turned some of it down, then picks up from there
+ * on the account's next visit and asks only for what is missing, where it
+ * used to ask for all of it again and never got to the end.
+ */
+const JUDGED = 'stalki-judged'
+const JUDGED_FOR = 86_400
+
+// Once the model turns a request down for being over the limit, it is left
+// alone for as long as it says, this long at most and, when it doesn't say,
+// this long, in milliseconds. Asking sooner only gets turned down again.
+const MODEL_REST_MOST = 60_000
+const MODEL_REST = 10_000
 
 // The lookups that are about one account, and the parameter naming it.
 const BY_HANDLE = { 'user/info': 'userName', 'user/tweets_and_replies': 'userName', 'user/media': 'userName' }
@@ -192,6 +212,13 @@ let warned = false
 
 // Until when the copies are left alone: see COPIES_REST.
 let restingUntil = 0
+
+// Until when the model is left alone: see MODEL_REST_MOST.
+let modelRestingUntil = 0
+
+// The accounts being looked at right now, each with its verdict to come:
+// visitors arriving together for one account wait for the one look.
+const looking = new Map()
 
 /**
  * Runs `commands` on the store in one go and hands back their results, or
@@ -288,6 +315,8 @@ function toAdultSite(link) {
  * sexual, and its score for that. Null if it didn't say.
  */
 async function judge(input, key, signal) {
+  if (Date.now() < modelRestingUntil) return null
+
   try {
     const answer = await fetch(MODERATION, {
       method: 'POST',
@@ -295,6 +324,20 @@ async function judge(input, key, signal) {
       body: JSON.stringify({ model: 'omni-moderation-latest', input: [input] }),
       signal,
     })
+
+    // Over the limit. It says how long to wait, and the whole of a check is
+    // asked at once: the first of it to be turned down says so, once.
+    if (answer.status === 429) {
+      const said = Number(answer.headers.get('retry-after-ms')) || Number(answer.headers.get('retry-after')) * 1000
+      const rest = Math.min(said > 0 ? said : MODEL_REST, MODEL_REST_MOST)
+
+      if (Date.now() >= modelRestingUntil) {
+        console.warn(`[stalki] The adult check is over its limit, so it is left alone for ${Math.ceil(rest / 1000)} s.`)
+      }
+
+      modelRestingUntil = Math.max(modelRestingUntil, Date.now() + rest)
+      return null
+    }
 
     if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
 
@@ -340,11 +383,19 @@ async function adult(text, key) {
   if (!found) {
     const urls = pictures(body)
     const words = [own?.name, own?.description, ...tweets.map(tweet => tweet.text)].filter(Boolean).join('\n').slice(0, WORDS_MOST)
+
+    // What an earlier look got to. The words are told apart by a mark of
+    // them, as a new tweet makes them other words.
+    const mark = createHash('sha256').update(words).digest('hex').slice(0, 16)
+    const before = await fromCache(JUDGED, id)
+    const saidBefore = before?.mark === mark ? verdict(before?.said) : null
+    const seenBefore = urls.map(url => verdict(before?.seen?.[url]))
+
     const signal = AbortSignal.timeout(CHECK_MS)
 
     const [said, ...seen] = await Promise.all([
-      words ? judge({ type: 'text', text: words }, key, signal) : null,
-      ...urls.map(url => judge({ type: 'image_url', image_url: { url } }, key, signal)),
+      words ? saidBefore ?? judge({ type: 'text', text: words }, key, signal) : null,
+      ...urls.map((url, at) => seenBefore[at] ?? judge({ type: 'image_url', image_url: { url } }, key, signal)),
     ])
 
     const judged = seen.filter(Boolean)
@@ -353,6 +404,17 @@ async function adult(text, key) {
     found = (marked >= ADULT_FROM && marked >= judged.length * ADULT_SHARE)
       || (said?.score >= LEANS && judged.some(picture => picture.score >= LEANS))
     whole = judged.length === urls.length && Boolean(said || !words)
+
+    // Not at the end yet: what it got to this time is kept for the next.
+    const more = Boolean(said && !saidBefore) || seen.some((picture, at) => picture && !seenBefore[at])
+
+    if (!found && !whole && more) {
+      await toCache(JUDGED, id, {
+        mark,
+        said,
+        seen: Object.fromEntries(urls.map((url, at) => [url, seen[at]]).filter(([, picture]) => picture)),
+      }, { ttl: JUDGED_FOR, name: 'adult-check' })
+    }
   }
 
   if (found) {
@@ -377,6 +439,26 @@ async function adult(text, key) {
   if (whole) await store([['SET', `stalki:clean:id:${id}`, '1', 'EX', CLEAN_FOR]])
 
   return false
+}
+
+/** What the model said of one text or picture, as kept, or null when `kept` isn't that. */
+function verdict(kept) {
+  return typeof kept?.score === 'number' ? { sexual: Boolean(kept.sexual), score: kept.score } : null
+}
+
+/**
+ * adult() for the account `id`, once for all who ask while it is being
+ * looked at: each look spends requests the model's key has only so many of.
+ */
+function adultOnce(id, text, key) {
+  let look = looking.get(id)
+
+  if (!look) {
+    look = adult(text, key).finally(() => looking.delete(id))
+    looking.set(id, look)
+  }
+
+  return look
 }
 
 /**
@@ -479,6 +561,39 @@ function intime(promise) {
 }
 
 /**
+ * What the host's cache for functions keeps under `name` in `space` (the
+ * copies, or what was judged of an account), or null when it keeps nothing
+ * there or doesn't answer.
+ */
+async function fromCache(space, name) {
+  if (Date.now() < restingUntil) return null
+
+  try {
+    return await intime(getCache({ namespace: space }).get(name)) ?? null
+  } catch (error) {
+    restingUntil = Date.now() + COPIES_REST
+    console.warn(`[stalki] The copies didn't answer (${error.message}), so they are left alone for a minute.`)
+    return null
+  }
+}
+
+/**
+ * Keeps `value` under `name` in `space` of the host's cache for functions,
+ * for `options.ttl` seconds. In the host's dashboard it goes by
+ * `options.name`, which says its kind and not whose it is.
+ */
+async function toCache(space, name, value, options) {
+  if (Date.now() < restingUntil) return
+
+  try {
+    await intime(getCache({ namespace: space }).set(name, value, options))
+  } catch (error) {
+    restingUntil = Date.now() + COPIES_REST
+    console.warn(`[stalki] A copy wasn't kept (${error.message}), so the copies are left alone for a minute.`)
+  }
+}
+
+/**
  * What a lookup's copy is kept under: the lookup and what it asked for, as
  * `url` has it. A handle is one account however it is typed.
  */
@@ -522,17 +637,7 @@ function worthKeeping(text) {
  * there is none (or the copies didn't answer).
  */
 async function copied(name) {
-  if (Date.now() < restingUntil) return null
-
-  let kept
-
-  try {
-    kept = await intime(getCache({ namespace: COPIES }).get(name))
-  } catch (error) {
-    restingUntil = Date.now() + COPIES_REST
-    console.warn(`[stalki] The copies didn't answer (${error.message}), so they are left alone for a minute.`)
-    return null
-  }
+  const kept = await fromCache(COPIES, name)
 
   if (typeof kept?.zip !== 'string') return null
 
@@ -554,19 +659,9 @@ async function copied(name) {
  * dashboard it goes by its kind (`endpoint`), not by whose it is.
  */
 async function keep(name, endpoint, answer) {
-  if (Date.now() < restingUntil) return
   if (answer.status !== 200 || !worthKeeping(answer.text)) return
 
-  try {
-    await intime(getCache({ namespace: COPIES }).set(
-      name,
-      { type: answer.type, zip: gzipSync(answer.text).toString('base64') },
-      { ttl: COPY_FOR, name: endpoint },
-    ))
-  } catch (error) {
-    restingUntil = Date.now() + COPIES_REST
-    console.warn(`[stalki] A copy wasn't kept (${error.message}), so the copies are left alone for a minute.`)
-  }
+  await toCache(COPIES, name, { type: answer.type, zip: gzipSync(answer.text).toString('base64') }, { ttl: COPY_FOR, name: endpoint })
 }
 
 /**
@@ -672,7 +767,7 @@ export default async function handler(request, response) {
 
   const checker = (process.env.OPENAI_API_KEY ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["']|["']$/g, '').trim()
 
-  if (checker && !account.checked && answer.status === 200 && await adult(answer.text, checker)) {
+  if (checker && !account.checked && answer.status === 200 && await adultOnce(one('userId'), answer.text, checker)) {
     return response.status(404).json(ADULT)
   }
 
