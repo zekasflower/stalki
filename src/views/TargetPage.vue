@@ -59,6 +59,18 @@ useHead({ title })
 // CSS; this is for what CSS can't change.
 const tabletUp = useMediaQuery('(min-width: 48rem)')
 
+// Adsterra's ads (AdSlot, src/utils/ads.js). A banner at the top: the wide
+// one across the page on a desktop, which alone has the room for it, and the
+// small one above the tweets below that. Never both.
+const desktop = useMediaQuery('(min-width: 80rem)')
+
+// One more among the tweets: the box, after the 25th. Among the cards it
+// comes after the 24th instead, the pin counted, where a row of two or of
+// three is full. (The native one is left out: it came as four ads one above
+// the other, two screens tall. AdSlot still takes unit="native" for when its
+// layout is one row.)
+const adAfter = { box: 24 }
+
 // How the feed is shown, which the page's address keeps, so a link or a
 // reload opens it the same way (useFeedAddress):
 //
@@ -306,6 +318,15 @@ const sortUi = {
 
 <template>
   <UContainer class="flex-1 flex flex-col pt-1 md:pt-5">
+    <!-- A desktop's banner, across the page above both columns, where there
+         is a profile to show. One for each account opened. -->
+    <AdSlot
+      v-if="desktop && !(status === 'not-found' || status === 'adult' || status === 'failed')"
+      :key="username"
+      unit="wide"
+      class="mb-5"
+    />
+
     <!-- No profile to show, so the feed column stands alone, centred, with
          the form to look up someone else. -->
     <div
@@ -549,6 +570,9 @@ const sortUi = {
           class="max-md:order-4 flex flex-col gap-y-4 md:gap-y-6 md:p-0 md:min-h-0"
           :class="tweetId ? 'pt-1.5 pb-16' : 'pt-1 pb-24 min-h-[calc(100dvh-43px)]'"
         >
+          <!-- Below a desktop the banner is the small one, above the tweets. -->
+          <AdSlot v-if="!desktop" :key="username" unit="small" />
+
           <!-- A tweet's page. Keyed, so moving to another tweet starts afresh. -->
           <template v-if="tweetId">
             <TweetDetail
@@ -610,13 +634,16 @@ const sortUi = {
                 @open-media="openGridMedia(pin)"
               />
 
-              <BaseTweetCard
-                v-for="item in feed"
-                :key="item.id"
-                :tweet="item.retweeted ?? item"
-                :variant="item.retweeted ? 'repost' : 'own'"
-                @open-media="openGridMedia(item.retweeted ?? item)"
-              />
+              <template v-for="(item, index) in feed" :key="item.id">
+                <BaseTweetCard
+                  :tweet="item.retweeted ?? item"
+                  :variant="item.retweeted ? 'repost' : 'own'"
+                  @open-media="openGridMedia(item.retweeted ?? item)"
+                />
+
+                <!-- An ad, a row of its own once a row of cards is full. -->
+                <AdSlot v-if="index === 23 - (pin ? 1 : 0)" unit="box" class="col-span-full" />
+              </template>
 
               <ShimmerCard v-for="n in shimmerCards" :key="`shimmer-${n}`" />
             </div>
@@ -624,16 +651,15 @@ const sortUi = {
             <template v-else-if="view === 'list'">
               <!-- Each reply under the tweet it answers. -->
               <template v-if="tab === 'replies'">
-                <FeedReply
-                  v-for="item in feed"
-                  :key="item.id"
-                  :reply="item"
-                  :handle="profile.handle"
-                />
+                <template v-for="(item, index) in feed" :key="item.id">
+                  <FeedReply :reply="item" :handle="profile.handle" />
+
+                  <AdSlot v-if="index === adAfter.box" unit="box" />
+                </template>
               </template>
 
               <template v-else>
-                <template v-for="group in feedGroups" :key="group[0].id">
+                <template v-for="(group, index) in feedGroups" :key="group[0].id">
                   <FeedThread v-if="group.length > 1" :parts="group" />
 
                   <BaseTweet
@@ -641,6 +667,9 @@ const sortUi = {
                     :tweet="group[0].retweeted ?? group[0]"
                     :variant="group[0].retweeted ? 'repost' : 'own'"
                   />
+
+                  <!-- An ad among the tweets: see adAfter. -->
+                  <AdSlot v-if="index === adAfter.box" unit="box" />
                 </template>
               </template>
 
