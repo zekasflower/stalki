@@ -26,7 +26,7 @@ const SEARCH_API = 'https://api.socialdata.tools/twitter'
 const CAPS = [
   { who: 'visitor', seconds: 60, most: 30 },
   { who: 'visitor', seconds: 86_400, most: 400 },
-  { who: 'everyone', seconds: 86_400, most: 5000 },
+  { who: 'everyone', seconds: 86_400, most: 20_000 },
 ]
 
 // Only what the app itself asks for (src/api/twitter.js), and only to read.
