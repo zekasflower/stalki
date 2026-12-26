@@ -497,20 +497,29 @@ const sortUi = {
           />
         </div>
 
-        <!-- A tip for whoever made this, on Ko-fi, in a tab of its own. The
-             last thing in the profile column, as wide as the column: at its
-             foot from tablets up, and under the dates on a phone. -->
-        <UButton
-          to="https://ko-fi.com/divlopr"
-          target="_blank"
-          rel="noopener noreferrer"
-          size="md"
-          class="max-md:order-3 max-md:mb-3 justify-center md:mt-auto md:mb-4"
+        <!-- A tip for whoever made this, on Ko-fi, in a tab of its own, under
+             a line saying what it is for. The last thing in the profile
+             column, as wide as the column: at its foot from tablets up, and
+             under the dates on a phone. -->
+        <div
+          class="max-md:order-3 max-md:mb-3 flex flex-col gap-y-3 md:mt-auto md:mb-4"
           :class="tweetId && 'max-md:hidden'"
-          :ui="{ base: 'px-4 py-2.5' }"
         >
-          Support?
-        </UButton>
+          <p class="text-sm text-muted">
+            Stalki is free for you, but every profile we fetch costs us.
+          </p>
+
+          <UButton
+            to="https://ko-fi.com/divlopr"
+            target="_blank"
+            rel="noopener noreferrer"
+            size="md"
+            class="justify-center"
+            :ui="{ base: 'px-4 py-2.5' }"
+          >
+            Support us?
+          </UButton>
+        </div>
       </div>
       <!-- min-w-0 lets a wide row of media scroll inside its tweet instead of
            stretching the column. -->

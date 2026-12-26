@@ -19,7 +19,22 @@ usePageMeta({
     <div class="w-full max-w-162 2xl:max-w-180 flex flex-col items-center gap-y-16 md:gap-y-18 2xl:gap-y-20">
       <BaseLogo class="w-50 md:w-54 2xl:w-60 h-auto" />
 
-      <StalkForm class="w-full" />
+      <div class="w-full flex flex-col items-center gap-y-6 md:gap-y-8">
+        <StalkForm class="w-full" />
+
+        <!-- Where the lookups' bill gets paid: Ko-fi, in a tab of its own. -->
+        <p class="text-sm text-muted text-center">
+          Stalki is free.
+          <ULink
+            to="https://ko-fi.com/divlopr"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-primary underline"
+          >
+            Help cover the API bill.
+          </ULink>
+        </p>
+      </div>
     </div>
   </div>
 </template>
