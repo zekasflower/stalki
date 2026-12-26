@@ -259,9 +259,12 @@ async function counts(key) {
  *     visitors: [{ day: '2026-12-25', visitors }],
  *     devices:  [{ name: 'phone|Chrome|Android', visits }],
  *     sources:  [{ from: 't.co', visits }],             or 'direct'
- *     used:     [{ name: 'tweet', times }] }
+ *     used:     [{ name: 'tweet', times }],
+ *     kept:     ['2026-12-25'] }
  *
- * written as api/twitter.js writes them. A batch is known by its `id` and
+ * written as api/twitter.js writes them. `kept` are days whose count of
+ * lookups, the cap's own, is to be kept as the later days' are, where it
+ * was about to be dropped; the answer says how many still had one. A batch is known by its `id` and
  * goes in once: sent again, it is turned down, so no number is counted
  * twice.
  */
@@ -279,7 +282,8 @@ async function add(batch) {
   const devices = rows('devices')
   const sources = rows('sources')
   const used = rows('used')
-  const count = hours.length + visitors.length + devices.length + sources.length + used.length
+  const kept = rows('kept')
+  const count = hours.length + visitors.length + devices.length + sources.length + used.length + kept.length
 
   const fine = /^[\w-]{1,48}$/.test(id)
     && count > 0
@@ -289,6 +293,7 @@ async function add(batch) {
     && devices.every(one => /^(phone|tablet|desktop|bot)\|[A-Za-z ]{1,24}\|[A-Za-z ]{1,24}$/.test(one?.name ?? '') && whole(one.visits))
     && sources.every(one => (one?.from === 'direct' || /^(?=.*\.)[a-z0-9][a-z0-9.-]{0,60}[a-z0-9]$/.test(one?.from ?? '')) && whole(one.visits))
     && used.every(one => ['media', 'replies', 'tweet', 'search', 'dates', 'oldest', 'popular'].includes(one?.name) && whole(one.times))
+    && kept.every(one => day(one))
 
   if (!fine) return { status: 400, body: { status: 'error', msg: 'Not a batch.' } }
 
@@ -299,17 +304,26 @@ async function add(batch) {
   // If this fails the batch stays marked as in: whether it reached the store
   // can't be told from here, and counting it twice is worse than a look at
   // the numbers before sending it again under another id.
-  await store([
+  const done = await store([
     ...hours.map(one => ['HINCRBY', STATS.hours, one.hour, one.visits]),
     ...visitors.map(one => ['HINCRBY', STATS.visitors, one.day, one.visitors]),
     ...devices.map(one => ['HINCRBY', STATS.devices, one.name, one.visits]),
     ...sources.map(one => ['ZINCRBY', STATS.sources, one.visits, one.from]),
     ...used.map(one => ['HINCRBY', STATS.used, one.name, one.times]),
+    // As long as api/twitter.js keeps a day's count (LOOKUPS_KEPT there).
+    ...kept.map(one => ['EXPIRE', lookupsOf(Date.parse(`${one}T00:00:00Z`) / 86_400_000), 400 * 86_400]),
   ], { write: true })
 
   return {
     status: 200,
-    body: { hours: hours.length, visitors: visitors.length, devices: devices.length, sources: sources.length, used: used.length },
+    body: {
+      hours: hours.length,
+      visitors: visitors.length,
+      devices: devices.length,
+      sources: sources.length,
+      used: used.length,
+      kept: done.slice(done.length - kept.length).filter(Boolean).length,
+    },
   }
 }
 
