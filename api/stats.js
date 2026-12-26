@@ -144,6 +144,8 @@ async function countries() {
 async function add(batch) {
   const id = String(batch?.id ?? '')
   const whole = value => Number.isInteger(value) && value > 0 && value <= 1_000_000
+  // A time in seconds, not after now. None is fine.
+  const when = value => value === undefined || (Number.isInteger(value) && value > 0 && value <= Date.now() / 1000)
 
   const accounts = [batch?.accounts ?? []].flat()
   const countries = [batch?.countries ?? []].flat()
@@ -152,7 +154,7 @@ async function add(batch) {
     && accounts.length + countries.length > 0
     && accounts.length <= BATCH_MOST
     && countries.length <= BATCH_MOST
-    && accounts.every(one => /^\w{1,15}$/.test(one?.handle ?? '') && whole(one.visits) && whole(one.last ?? 1))
+    && accounts.every(one => /^\w{1,15}$/.test(one?.handle ?? '') && whole(one.visits) && when(one.last))
     && countries.every(one => /^[A-Z]{2}$/.test(one?.code ?? '') && whole(one.visits))
 
   if (!fine) return { status: 400, body: { status: 'error', msg: 'Not a batch.' } }
