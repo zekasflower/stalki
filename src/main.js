@@ -8,7 +8,6 @@ import './css/style.css'
 
 import { createStalki } from './app'
 import router from './router'
-import { adsOn, putSocialBar } from './utils/ads'
 
 const root = document.querySelector('#app')
 
@@ -23,10 +22,3 @@ const app = createStalki({ hydrate: writtenOut })
 if (writtenOut) await router.isReady()
 
 app.mount(root)
-
-// Adsterra's floating ads, on every page (src/utils/ads.js), once the page
-// itself has loaded, so they hold up nothing of it.
-if (adsOn()) {
-  if (document.readyState === 'complete') putSocialBar()
-  else window.addEventListener('load', putSocialBar, { once: true })
-}

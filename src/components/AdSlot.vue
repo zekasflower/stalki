@@ -15,6 +15,14 @@ const props = defineProps({
   unit: { type: String, required: true },
 })
 
+// For whatever stands around the place (AdBar): `blocked` as it closes, and
+// `empty` when a banner's script ran and no ad came of it. The place itself
+// stays as it is then, in case the ad is only late.
+const emit = defineEmits(['blocked', 'empty'])
+
+// How long after its script has run a banner is given to show up.
+const EMPTY_AFTER = 4000
+
 const holder = useTemplateRef('holder')
 const on = ref(false)
 
@@ -30,10 +38,20 @@ onMounted(async () => {
   on.value = true
   await nextTick()
 
-  const blocked = () => { on.value = false }
+  const blocked = () => {
+    on.value = false
+    emit('blocked')
+  }
 
-  if (props.unit === 'native') putNative(holder.value, blocked)
-  else putBanner(holder.value, props.unit, blocked)
+  if (props.unit === 'native') return putNative(holder.value, blocked)
+
+  await putBanner(holder.value, props.unit, blocked)
+
+  // An ad is a frame of theirs in the place. Gone from the page by now, the
+  // place has no holder to look in, and says nothing.
+  setTimeout(() => {
+    if (holder.value && !holder.value.querySelector('iframe')) emit('empty')
+  }, EMPTY_AFTER)
 })
 </script>
 

@@ -64,12 +64,22 @@ const tabletUp = useMediaQuery('(min-width: 48rem)')
 // small one above the tweets below that. Never both.
 const desktop = useMediaQuery('(min-width: 80rem)')
 
-// One more among the tweets: the box, after the 25th. Among the cards it
-// comes after the 24th instead, the pin counted, where a row of two or of
-// three is full. (The native one is left out: it came as four ads one above
-// the other, two screens tall. AdSlot still takes unit="native" for when its
+// More among the tweets. From tablets up, one: the box, after the 25th.
+// Among the cards it comes after the 24th instead, the pin counted, where a
+// row of two or of three is full. On a phone the box is a third of the
+// screen, so the small banner stands in for it: after the 8th tweet and
+// after every 20th from there, a few screens apart, and none among the
+// cards. (The native one is left out: it came as four ads one above the
+// other, two screens tall. AdSlot still takes unit="native" for when its
 // layout is one row.)
-const adAfter = { box: 24 }
+function adAfter(index) {
+  return tabletUp.value ? index === 24 : index % 20 === 7
+}
+
+// And on a phone one that stays at the foot of the screen (AdBar), until it
+// is closed. While it is up, 74px tall, the search bar stands on it and the
+// tweets end clear of both.
+const adBar = ref(false)
 
 // How the feed is shown, which the page's address keeps, so a link or a
 // reload opens it the same way (useFeedAddress):
@@ -317,7 +327,10 @@ const sortUi = {
 </script>
 
 <template>
-  <UContainer class="flex-1 flex flex-col pt-1 md:pt-5">
+  <UContainer
+    class="flex-1 flex flex-col pt-1 md:pt-5"
+    :style="{ '--ad-bar': adBar ? '74px' : '0px' }"
+  >
     <!-- A desktop's banner, across the page above both columns, where there
          is a profile to show. One for each account opened. -->
     <AdSlot
@@ -503,7 +516,7 @@ const sortUi = {
 
           <!-- The words every tab is kept to (ProfileSearch). On a phone it
                is in a bar along the bottom of the screen. -->
-          <ProfileSearch v-model="search" @search="searchNow" />
+          <ProfileSearch v-model="search" :lifted="adBar" @search="searchNow" />
 
           <!-- The dates every tab is kept to, and the way back to all of
                them (ProfileDates). -->
@@ -568,7 +581,9 @@ const sortUi = {
         <div
           ref="tweetsBox"
           class="max-md:order-4 flex flex-col gap-y-4 md:gap-y-6 md:p-0 md:min-h-0"
-          :class="tweetId ? 'pt-1.5 pb-16' : 'pt-1 pb-24 min-h-[calc(100dvh-43px)]'"
+          :class="tweetId
+            ? 'pt-1.5 pb-[calc(4rem+var(--ad-bar))]'
+            : 'pt-1 pb-[calc(6rem+var(--ad-bar))] min-h-[calc(100dvh-43px)]'"
         >
           <!-- Below a desktop the banner is the small one, above the tweets. -->
           <AdSlot v-if="!desktop" :key="username" unit="small" />
@@ -641,8 +656,13 @@ const sortUi = {
                   @open-media="openGridMedia(item.retweeted ?? item)"
                 />
 
-                <!-- An ad, a row of its own once a row of cards is full. -->
-                <AdSlot v-if="index === 23 - (pin ? 1 : 0)" unit="box" class="col-span-full" />
+                <!-- An ad, a row of its own once a row of cards is full.
+                     Not on a phone: see adAfter. -->
+                <AdSlot
+                  v-if="tabletUp && index === 23 - (pin ? 1 : 0)"
+                  unit="box"
+                  class="col-span-full"
+                />
               </template>
 
               <ShimmerCard v-for="n in shimmerCards" :key="`shimmer-${n}`" />
@@ -654,7 +674,7 @@ const sortUi = {
                 <template v-for="(item, index) in feed" :key="item.id">
                   <FeedReply :reply="item" :handle="profile.handle" />
 
-                  <AdSlot v-if="index === adAfter.box" unit="box" />
+                  <AdSlot v-if="adAfter(index)" :unit="tabletUp ? 'box' : 'small'" />
                 </template>
               </template>
 
@@ -669,7 +689,7 @@ const sortUi = {
                   />
 
                   <!-- An ad among the tweets: see adAfter. -->
-                  <AdSlot v-if="index === adAfter.box" unit="box" />
+                  <AdSlot v-if="adAfter(index)" :unit="tabletUp ? 'box' : 'small'" />
                 </template>
               </template>
 
@@ -703,6 +723,10 @@ const sortUi = {
           </template>
         </div>
       </div>
+
+      <!-- A phone's banner at the foot of the screen, where there is a
+           profile to show. One for each account opened. -->
+      <AdBar v-if="!tabletUp" :key="username" v-model:up="adBar" />
     </div>
   </UContainer>
 </template>

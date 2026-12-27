@@ -3,17 +3,21 @@
  * is out meanwhile). Each unit's code is Adsterra's own, as its dashboard
  * gives it: a page's template can't run a script, so its tags are made here.
  *
- *   the Social Bar   their floating ads, on every page (src/main.js)
- *   the banners      728x90, 320x50 and 300x250, where AdSlot.vue stands
+ *   the banners      728x90, 320x50 and 300x250, where AdSlot.vue stands.
+ *                    Adsterra gives a site one 320x50, so every small banner
+ *                    on a page is that one, put again: each gets an ad of
+ *                    its own (six of six did, tried on one page).
  *   the native one   its tiles, once on a page. Not on any page for now: it
  *                    came as four ads one above the other (TargetPage.vue).
+ *
+ * Their floating ads, the Social Bar, were here too, on every page, and came
+ * off: nearly every click was theirs, for a quarter of what the ads earned.
  *
  * Only on the live site. In development nothing of theirs is loaded, unless
  * it is asked for in the console: localStorage.setItem('stalki:ads', 'on').
  */
 const HOST = 'https://bicea.org'
 
-const SOCIAL_BAR = '09a47f2fa3ae52ce8435fd8a43aec65a'
 const NATIVE = '333b74a90bd74b6dac55baa8ec2ced74'
 
 /** The banners, by name, each with the room it takes. */
@@ -43,11 +47,6 @@ function theirs(path) {
   return script
 }
 
-/** The floating ads: one tag at the end of the page, as Adsterra asks. */
-export function putSocialBar() {
-  document.body.append(theirs(`14/${SOCIAL_BAR}`))
-}
-
 // A banner's script reads which banner it is from one name every banner
 // shares, atOptions, as it runs. So they go in one at a time: the next waits
 // until the one before it has run, or failed, or five seconds are up.
@@ -56,7 +55,8 @@ let line = Promise.resolve()
 /**
  * Puts the banner called `name` (see BANNERS) in `holder`. `blocked` is
  * called if its script can't be fetched, as with an ad blocker: there is
- * nothing to keep room for then.
+ * nothing to keep room for then. What it returns is done once this banner
+ * has had its turn.
  */
 export function putBanner(holder, name, blocked) {
   const { key, width, height } = BANNERS[name]
@@ -75,6 +75,8 @@ export function putBanner(holder, name, blocked) {
 
     holder.append(options, script)
   }))
+
+  return line
 }
 
 /** Puts the native banner in `holder`. `blocked` as for a banner. */

@@ -4,6 +4,15 @@ import { computed, useTemplateRef } from 'vue'
 // The field's own text, as it is typed.
 const search = defineModel({ type: String, default: '' })
 
+defineProps({
+  /**
+   * On a phone, a banner is up at the foot of the screen (AdBar): the bar
+   * stands on it rather than at the screen's edge, and leaves the room under
+   * its line to the banner's own, where its X is.
+   */
+  lifted: { type: Boolean, default: false },
+})
+
 // The words are wanted at once, without the pause typing gets: on Enter, and
 // from the X.
 const emit = defineEmits(['search'])
@@ -52,9 +61,10 @@ const searchFieldUi = computed(() => ({
   <div
     class="
       flex flex-col
-      fixed inset-x-0 bottom-0 z-10 bg-secondary px-4 pt-2 pb-6 sm:px-6
+      fixed inset-x-0 z-10 bg-secondary px-4 pt-2 sm:px-6
       md:static md:z-auto md:bg-transparent md:p-0
     "
+    :class="lifted ? 'bottom-(--ad-bar) pb-0' : 'bottom-0 pb-6'"
   >
     <UInput
       ref="searchField"
