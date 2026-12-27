@@ -27,7 +27,7 @@ const rtl = computed(() => readsRtl(chain.value))
 <template>
   <div
     v-if="chain.length > 1"
-    class="flex flex-col gap-y-4 border-oil/30 dark:border-zinc-700"
+    class="flex flex-col gap-y-4 border-oil/30 dark:border-zinc-700 white:border-zinc-300"
     :class="rtl ? 'border-r pr-3' : 'border-l pl-3'"
   >
     <!-- Someone else's tweet names its author, as in the feed and on a

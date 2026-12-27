@@ -2,7 +2,14 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useTheme } from '@/composables/useTheme'
+
 const route = useRoute()
+
+// Dark, light, white, and round again (useTheme).
+const { nextLabel, next } = useTheme()
+
+const ICON = 'size-6 [&_path]:stroke-[1.5px] [&_circle]:stroke-[1.5px]'
 
 // On a phone, a profile's tabs take the top of the screen once it has
 // scrolled away (TargetPage), so there the header leaves with the profile.
@@ -51,16 +58,34 @@ const leavesOnPhones = computed(() => route.name === 'target')
       </ULink>
     </nav>
 
+    <!-- The page's color: a moon for dark, a sun for the yellow, a cloud for
+         white. Each press goes on to the next. All three icons are here and
+         the page's class shows the one that fits, so the right one is up
+         before the app is (index.html sets the class). -->
     <template #right>
-      <UColorModeButton
+      <UButton
         color="primary"
         variant="link"
         size="xl"
-        :ui="{
-          base: 'p-1',
-          leadingIcon: 'size-6 [&_path]:stroke-[1.5px] [&_circle]:stroke-[1.5px]'
-        }"
-      />
+        :aria-label="nextLabel"
+        :ui="{ base: 'p-1' }"
+        @click="next"
+      >
+        <template #leading="{ ui }">
+          <UIcon
+            name="i-lucide-moon"
+            :class="ui.leadingIcon({ class: [ICON, 'hidden dark:inline-block'] })"
+          />
+          <UIcon
+            name="i-lucide-sun"
+            :class="ui.leadingIcon({ class: [ICON, 'dark:hidden white:hidden'] })"
+          />
+          <UIcon
+            name="i-lucide-cloud"
+            :class="ui.leadingIcon({ class: [ICON, 'hidden white:inline-block'] })"
+          />
+        </template>
+      </UButton>
     </template>
   </UHeader>
 </template>

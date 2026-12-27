@@ -70,7 +70,7 @@ const dateFieldUi = {
 // tabs' line at the top and the search bar at the bottom: opening upwards
 // for want of room below, it would otherwise pass behind the tabs.
 const calendarPopoverUi = {
-  content: 'z-20 rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700',
+  content: 'z-20 rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700 white:ring-zinc-300',
 }
 
 const calendarUi = {

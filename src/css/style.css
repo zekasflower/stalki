@@ -58,12 +58,19 @@
   --color-oil: #8C754C;
 }
 
+/* The white page (below): `white:` is for what differs on it. */
+@custom-variant white (&:where(.white, .white *));
+
 /*
  * Text comes in three strengths, as in the design:
  *   primary  the accent: logo, input, buttons, links
  *   text     what people wrote: names, bios, tweets
  *   muted    everything around it: handles, dates, counts, icons
  * In light mode the first two are the same colour.
+ *
+ * The page comes in three colors (useTheme): dark, light, which is the
+ * yellow, and white, a light page on white instead. White has the class
+ * `white` alone, neither of the others.
  */
 
 :root {
@@ -111,6 +118,14 @@
   --ui-secondary: #FAC364;
 }
 
+.white {
+  --ui-primary: #161C21;
+  --ui-text: #161C21;
+  /* The design's own gray, which on white is 4.8:1. */
+  --ui-text-muted: #71717B;
+  --ui-secondary: #FFFFFF;
+}
+
 html, body {
   height: 100%;
 }
@@ -131,6 +146,10 @@ html, body {
   background-color: #161C21;
 }
 
+.white body {
+  background-color: #FFFFFF;
+}
+
 /* Highlighted text: a wash of the accent in dark mode, which every text
    colour still reads on, and the dark colour with the page's own yellow for
    the letters in light mode. */
@@ -141,6 +160,11 @@ html, body {
 .light ::selection {
   background-color: var(--color-black-pearl);
   color: var(--color-squash-blossom);
+}
+
+.white ::selection {
+  background-color: var(--color-black-pearl);
+  color: #FFFFFF;
 }
 
 /*
@@ -164,6 +188,12 @@ html, body {
   /* zinc-700, the lines' own colour */
   --shimmer: rgb(63 63 70 / 0.55);
   --shimmer-glint: rgb(210 218 226 / 0.08);
+}
+
+.white {
+  /* zinc-200, a shade under the lines' own color */
+  --shimmer: rgb(228 228 231);
+  --shimmer-glint: rgb(255 255 255 / 0.7);
 }
 
 .shimmer,

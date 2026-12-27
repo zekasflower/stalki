@@ -15,13 +15,14 @@
          class arrives only once the app's script has loaded, and the page
          shows white until then. It reads what VueUse's colour mode reads (its
          `vueuse-color-scheme` entry, else the system's setting), so the app
-         finds the class it would have set itself. -->
+         finds the class it would have set itself. White, the third, is
+         only ever picked (src/composables/useTheme.js). -->
     <script>
       (function () {
         var mode = null
         try { mode = localStorage.getItem('vueuse-color-scheme') } catch (e) {}
-        var dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
-        document.documentElement.classList.add(dark ? 'dark' : 'light')
+        var dark = mode === 'dark' || (mode !== 'light' && mode !== 'white' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.add(mode === 'white' ? 'white' : dark ? 'dark' : 'light')
       })()
     </script>
 

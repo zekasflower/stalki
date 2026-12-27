@@ -13,7 +13,7 @@ defineProps({
     :variant="targeting ? 'outline' : 'solid'"
     size="md"
     :ui="{
-      base: ['px-4 ring-oil dark:ring-zinc-500', targeting && 'text-default']
+      base: ['px-4 ring-oil dark:ring-zinc-500 white:ring-zinc-400', targeting && 'text-default']
     }"
   >
     {{ targeting ? 'Targeting' : 'Target' }}

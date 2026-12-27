@@ -61,10 +61,12 @@ export default defineConfig(({ mode }) => {
         // Iconify's API when first shown. Nuxt UI's own (the color mode's
         // sun and moon, the arrows, the close button) come from the
         // installed @iconify-json/lucide by themselves; the others are
-        // named here, from @iconify-json/game-icons.
+        // named here: the white page's cloud from the same set, the rest
+        // from @iconify-json/game-icons.
         icon: {
           clientBundle: {
             icons: [
+              'lucide:cloud',
               'game-icons:dagger-rose',
               'game-icons:cave-entrance',
               'game-icons:potion-of-madness',

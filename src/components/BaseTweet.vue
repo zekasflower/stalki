@@ -270,8 +270,8 @@ function openMedia(item) {
     class="flex flex-col gap-y-1"
     :class="[
       variant === 'bookmark' && 'relative',
-      variant === 'quoted' && ['mt-2 border-oil/30 dark:border-zinc-700', quoteLine],
-      highlighted && 'p-3 bg-oil/5 dark:bg-zinc-700/20',
+      variant === 'quoted' && ['mt-2 border-oil/30 dark:border-zinc-700 white:border-zinc-300', quoteLine],
+      highlighted && 'p-3 bg-oil/5 dark:bg-zinc-700/20 white:bg-zinc-100',
       opensPage && 'cursor-pointer [&_img]:cursor-default [&_video]:cursor-default'
     ]"
     data-tweet
@@ -294,8 +294,8 @@ function openMedia(item) {
          reach at most halfway down a short one, so they never meet. -->
     <div class="flex flex-col gap-y-1" :class="badge && 'relative -mx-2 p-2'">
       <template v-if="badge">
-        <span class="absolute top-0 left-0 size-20 max-h-1/2 border-t border-l border-oil/30 dark:border-zinc-700" aria-hidden="true" />
-        <span class="absolute bottom-0 right-0 size-20 max-h-1/2 border-b border-r border-oil/30 dark:border-zinc-700" aria-hidden="true" />
+        <span class="absolute top-0 left-0 size-20 max-h-1/2 border-t border-l border-oil/30 dark:border-zinc-700 white:border-zinc-300" aria-hidden="true" />
+        <span class="absolute bottom-0 right-0 size-20 max-h-1/2 border-b border-r border-oil/30 dark:border-zinc-700 white:border-zinc-300" aria-hidden="true" />
       </template>
 
       <!-- Wrapped, the author fills the first line and the date and actions

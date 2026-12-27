@@ -347,7 +347,7 @@ const sortUi = {
   // Opens and closes at once, with no grow or shrink. Above the phone's
   // pinned tabs, as the date calendars are: opening upwards for want of room
   // below, it would otherwise pass behind them.
-  content: 'z-20 w-auto min-w-36 rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700 data-[state=open]:animate-none data-[state=closed]:animate-none',
+  content: 'z-20 w-auto min-w-36 rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700 white:ring-zinc-300 data-[state=open]:animate-none data-[state=closed]:animate-none',
   viewport: 'divide-y-0',
   group: 'p-1',
   item: 'before:rounded-none text-sm data-highlighted:not-data-disabled:before:bg-(--ui-text)/8',

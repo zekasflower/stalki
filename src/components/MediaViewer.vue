@@ -173,7 +173,7 @@ const ARROW = [
         @click="onClick"
       >
         <div
-          class="absolute inset-0 -z-1 bg-squash-blossom dark:bg-black-pearl opacity-(--viewer-fade)"
+          class="absolute inset-0 -z-1 bg-squash-blossom dark:bg-black-pearl white:bg-white opacity-(--viewer-fade)"
           :class="eased"
           aria-hidden="true"
         />

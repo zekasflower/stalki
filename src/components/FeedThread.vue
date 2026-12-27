@@ -126,7 +126,7 @@ const rtl = computed(() => readsRtl(shown.value))
 <template>
   <div
     ref="root"
-    class="flex flex-col gap-y-4 border-oil/30 dark:border-zinc-700"
+    class="flex flex-col gap-y-4 border-oil/30 dark:border-zinc-700 white:border-zinc-300"
     :class="rtl ? 'border-r pr-3' : 'border-l pl-3'"
   >
     <template v-for="(part, index) in shown" :key="part.id">

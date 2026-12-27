@@ -193,7 +193,7 @@ async function stalk(typed, handle) {
             root: 'w-full',
             base: `
               ${ isMini ? 'text-sm ps-6 pe-6' : 'text-2xl md:text-[27px]/8 2xl:text-3xl text-center' }
-              text-primary placeholder:text-oil rounded-none ring-0
+              text-primary placeholder:text-oil white:placeholder:text-muted rounded-none ring-0
             `,
             leading: 'ps-0',
             trailing: 'pe-0'
@@ -222,7 +222,7 @@ async function stalk(typed, handle) {
         <p
           v-if="message"
           role="alert"
-          class="text-base text-oil text-center"
+          class="text-base text-oil white:text-muted text-center"
         >
           {{ message }}
         </p>
