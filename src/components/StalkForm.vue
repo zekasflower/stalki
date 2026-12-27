@@ -101,7 +101,21 @@ async function stalk(typed, handle) {
   if (known) {
     store.clearFailure(known.handle)
     store.rememberQuery(typed, known.handle)
-    goToTarget(known.handle)
+
+    // Nothing to wait for, so the only wait is the ad's, where one is due
+    // (useBusy), with the page arriving behind it. Not for the profile that
+    // is open already: nothing opens.
+    const isOpen = String(route.params.username ?? '').toLowerCase() === known.handle.toLowerCase()
+    const shown = isOpen
+      ? () => {}
+      : busy.startWithAd('Loading profile', { what: `Opening @${known.handle}`, needed: false })
+
+    try {
+      await goToTarget(known.handle)
+    } finally {
+      await shown()
+    }
+
     return
   }
 
@@ -112,10 +126,11 @@ async function stalk(typed, handle) {
   }
 
   // The screen blurs under the drawing logo until the profile's page is up,
-  // or the reason it isn't shows under the field.
+  // or the reason it isn't shows under the field. With an ad where one is
+  // due (useBusy), and then for three seconds at the least.
   loading.value = true
   record()
-  const done = busy.start(`Looking up @${handle}`)
+  const done = busy.startWithAd('Loading profile', { what: `Looking up @${handle}` })
 
   try {
     const profile = await fetchProfile(handle)
@@ -133,8 +148,8 @@ async function stalk(typed, handle) {
       message.value = failureMessage(error?.code, handle)
     }
   } finally {
+    await done()
     loading.value = false
-    done()
   }
 }
 </script>

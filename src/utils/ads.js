@@ -7,6 +7,11 @@
  *                    Adsterra gives a site one 320x50, so every small banner
  *                    on a page is that one, put again: each gets an ad of
  *                    its own (six of six did, tried on one page).
+ *                    The 300x250 is also what a wait shows under the
+ *                    logo (BusyOverlay, useBusy).
+ *                    All on a profile's page, but for the bar at the foot
+ *                    of a phone's screen (AdBar.vue), which the homepage
+ *                    has too: its only ad.
  *   the native one   its tiles, once on a page. Not on any page for now: it
  *                    came as four ads one above the other (TargetPage.vue).
  *

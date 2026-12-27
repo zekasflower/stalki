@@ -4,9 +4,11 @@ import { useRoute } from 'vue-router'
 import { useHead } from '@unhead/vue'
 
 import { useAllMedia } from '@/composables/useAllMedia'
+import { useBusy } from '@/composables/useBusy'
 import { useDateRange } from '@/composables/useDateRange'
 import { useFeedAddress } from '@/composables/useFeedAddress'
 import { useFeedSearch } from '@/composables/useFeedSearch'
+import { useHeldDown } from '@/composables/useHeldDown'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { useProfileLoader } from '@/composables/useProfileLoader'
@@ -64,6 +66,16 @@ const tabletUp = useMediaQuery('(min-width: 48rem)')
 // small one above the tweets below that. Never both.
 const desktop = useMediaQuery('(min-width: 80rem)')
 
+// The wide one stands above both columns, so it holds the profile's column
+// down until it has scrolled away: the column is that much shorter meanwhile
+// (useHeldDown), or the Support button at its foot would be cut.
+const { held, measure: measureHeld } = useHeldDown({
+  row: useTemplateRef('columns'),
+  column: useTemplateRef('profileColumn'),
+})
+
+watch([desktop, username], measureHeld, { flush: 'post' })
+
 // More among the tweets. From tablets up, one: the box, after the 25th.
 // Among the cards it comes after the 24th instead, the pin counted, where a
 // row of two or of three is full. On a phone the box is a third of the
@@ -103,7 +115,7 @@ const { tab, view, sort } = address
 // What every tab is kept to: the dates under the tabs (`from` and `to` are
 // the fields, `dates` what the feeds go by) and the search field's words
 // (`search` is the field, `words` what the feeds go by).
-const range = useDateRange(profile, address)
+const range = useDateRange(profile, address, { applied: waitWithAd })
 const { from, to, dates, firstDate, lastDate, clearDates, datesPicked } = range
 const feedSearch = useFeedSearch(address)
 const { search, words, searchNow } = feedSearch
@@ -121,6 +133,23 @@ const sortItems = [
   { label: 'Popular', value: 'popular' },
   { label: 'Oldest', value: 'oldest' },
 ]
+
+// Oldest first picked in the menu, and dates set in the fields, wait behind
+// the drawing logo with an ad, where one is due (useBusy), as a profile
+// opened from the form and See all media do: three seconds, the tweets
+// arriving meanwhile. Not the same asked for by the address, a link's or a
+// step back's.
+const busy = useBusy()
+
+function waitWithAd() {
+  const line = { tweets: 'Loading tweets', replies: 'Loading replies', media: 'Loading media' }[tab.value]
+
+  busy.startWithAd(line, { needed: false })()
+}
+
+function sorted(order) {
+  if (order === 'oldest') waitWithAd()
+}
 
 // After the last tweet: in reach means fetch the next page (useTargetFeeds).
 const sentinel = ref(null)
@@ -338,6 +367,7 @@ const sortUi = {
       :key="username"
       unit="wide"
       class="mb-5"
+      @blocked="measureHeld"
     />
 
     <!-- No profile to show, so the feed column stands alone, centred, with
@@ -378,7 +408,7 @@ const sortUi = {
          tweets. On a tweet's page a phone leaves the profile and its tabs
          out, as the mobile design draws it: the form, then the tweet and
          its replies. -->
-    <div v-else class="flex flex-col md:flex-row md:items-start md:gap-x-6 w-full">
+    <div v-else ref="columns" class="flex flex-col md:flex-row md:items-start md:gap-x-6 w-full">
       <!-- The profile on its way: its shape, in the shimmer. -->
       <div
         v-if="status === 'loading'"
@@ -403,16 +433,19 @@ const sortUi = {
            margins that keep everything in it exactly where it was.
 
            It is as tall as the window under the header, so the Support
-           button can sit at its foot. -->
+           button can sit at its foot: less what a banner above the columns
+           holds it down by (`--held`), while that is still in view. -->
       <div
         v-else
+        ref="profileColumn"
         class="
           max-md:contents md:w-72 xl:w-[383px] md:-mx-1 md:px-1 md:pb-1 md:shrink-0 md:space-y-3
           md:flex md:flex-col
           md:sticky md:top-[calc(var(--ui-header-height)+1.25rem)]
-          md:h-[calc(100dvh-var(--ui-header-height)-1.25rem)] md:overflow-y-auto
+          md:h-[calc(100dvh-var(--ui-header-height)-1.25rem-var(--held))] md:overflow-y-auto
           md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden
         "
+        :style="{ '--held': `${held}px` }"
       >
         <ProfileHeader
           :profile="profile"
@@ -488,6 +521,7 @@ const sortUi = {
               aria-label="Sort"
               :content="{ align: 'end', sideOffset: 8 }"
               :ui="sortUi"
+              @update:model-value="sorted"
             >
               Sort by
             </USelect>

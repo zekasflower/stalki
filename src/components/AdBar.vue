@@ -6,7 +6,8 @@
   is covered this way. The X is the search field's own.
 
   The bar is 74px tall from the start, the line's 24 and the ad's 50, and
-  says whether it is up, so the page can end clear of it (TargetPage.vue).
+  says whether it is up, so the page can end clear of it: a profile's
+  (TargetPage.vue) and the homepage, the two it is on.
 
   It goes by itself when there is no ad to show: its script blocked, or run
   with nothing come of it. Sent away with the X, it stays away for as long
@@ -23,7 +24,7 @@ const up = defineModel('up', { type: Boolean, default: false })
 const CLOSED = 'stalki:ad-bar-closed'
 
 // Where the browser keeps nothing for a page (private windows, some of
-// them), the bar comes back with the next profile.
+// them), the bar comes back with the next page it is on.
 function closedBefore() {
   try {
     return sessionStorage.getItem(CLOSED) === '1'
@@ -38,7 +39,7 @@ function close() {
   try {
     sessionStorage.setItem(CLOSED, '1')
   } catch {
-    // Nowhere to keep it: closed for this profile only.
+    // Nowhere to keep it: closed for this page only.
   }
 }
 
