@@ -1,17 +1,13 @@
 <script setup>
 import { useBusy } from '@/composables/useBusy'
 
-const { busy, label, withAd, cutAd } = useBusy()
+const { busy, label } = useBusy()
 </script>
 
 <!-- While a click waits before it can open what it asked for (useBusy),
      the whole screen blurs, viewer and all, under our logo drawing itself,
      and nothing can be clicked until it lifts. It comes in after a moment,
-     so a wait too short to notice doesn't flash it.
-
-     A wait with an ad has a line under the logo saying what is loading, and
-     under that Adsterra's 300x250 (AdSlot), in room kept for it from the
-     start. Nothing to press: the wait ends by itself. -->
+     so a wait too short to notice doesn't flash it. -->
 <template>
   <!-- Always here, so screen readers hear each wait as it starts. -->
   <span role="status" class="sr-only">{{ label }}</span>
@@ -28,25 +24,10 @@ const { busy, label, withAd, cutAd } = useBusy()
          of whatever it lands on, the Stalk button's yellow included. -->
     <div
       v-if="busy"
-      class="fixed inset-0 z-70 flex flex-col items-center justify-center gap-y-6 bg-secondary/60 backdrop-blur-sm pointer-events-auto"
+      class="fixed inset-0 z-70 flex items-center justify-center bg-secondary/60 backdrop-blur-sm pointer-events-auto"
+      aria-hidden="true"
     >
-      <!-- Said already, in the line above. -->
-      <div class="flex flex-col items-center gap-y-3" aria-hidden="true">
-        <BaseLogo drawing class="w-32 h-auto" />
-
-        <p v-if="withAd" class="text-sm">
-          {{ withAd.line }}
-        </p>
-      </div>
-
-      <!-- One for each such wait. Blocked, the wait is cut short. -->
-      <AdSlot
-        v-if="withAd"
-        :key="withAd.id"
-        unit="box"
-        class="w-full"
-        @blocked="cutAd"
-      />
+      <BaseLogo drawing class="w-32 h-auto" />
     </div>
   </Transition>
 </template>

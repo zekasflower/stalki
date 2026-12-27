@@ -69,9 +69,8 @@ export function useAllMedia({ feedKey, profile, tab, loadMore, loadingMore, load
   }
 
   /** Opens it, at the media the address calls `at` if given, unless it is no
-   *  longer `wanted` by the time it is here. `pressed`: by the button, whose
-   *  wait shows an ad where one is due (useBusy). */
-  async function seeAllMedia(at = '', wanted = () => true, pressed = false) {
+   *  longer `wanted` by the time it is here. */
+  async function seeAllMedia(at = '', wanted = () => true) {
     const key = feedKey.value
 
     // A page that failed before, the first or a later one, is asked for again:
@@ -86,35 +85,33 @@ export function useAllMedia({ feedKey, profile, tab, loadMore, loadingMore, load
     const place = () => (at ? allMedia.value.findIndex(item => item.address === at) : 0)
     const missing = () => !store.mediaFor(key) || (place() < 0 && left.value)
 
-    // The screen blurs under the drawing logo until the viewer opens: while
-    // the media are fetched, and from the button for as long as its ad is
-    // up, whatever is here already.
-    const done = pressed
-      ? busy.startWithAd('Loading media', { needed: missing() })
-      : missing() ? busy.start('Loading media') : () => {}
-    const started = Date.now()
+    if (missing()) {
+      // The screen blurs under the drawing logo until the viewer opens.
+      const done = busy.start('Loading media')
+      const started = Date.now()
 
-    try {
-      for (let page = 0; missing() && page < MAX_PAGES; page++) {
-        if (page && Date.now() - started > LOOK_MS) break
+      try {
+        for (let page = 0; missing() && page < MAX_PAGES; page++) {
+          if (page && Date.now() - started > LOOK_MS) break
 
-        await nextPage()
+          await nextPage()
 
-        // Left for another feed meanwhile, or the first page didn't come.
-        if (key !== feedKey.value || !store.mediaFor(key)) break
+          // Left for another feed meanwhile, or the first page didn't come.
+          if (key !== feedKey.value || !store.mediaFor(key)) break
+        }
+      } finally {
+        done()
       }
-    } finally {
-      await done()
-    }
 
-    if (key !== feedKey.value || !wanted()) return
+      if (key !== feedKey.value || !wanted()) return
 
-    // It didn't come. The Media tab is where that is said, with its
-    // "Try again", so the reader is taken there.
-    if (!store.mediaFor(key)) {
-      change({ gallery: null, media: null })
-      tab.value = 'media'
-      return
+      // It didn't come. The Media tab is where that is said, with its
+      // "Try again", so the reader is taken there.
+      if (!store.mediaFor(key)) {
+        change({ gallery: null, media: null })
+        tab.value = 'media'
+        return
+      }
     }
 
     if (!allMedia.value.length) return
@@ -150,6 +147,5 @@ export function useAllMedia({ feedKey, profile, tab, loadMore, loadingMore, load
     }
   }, { immediate: true })
 
-  // What the page gets is the button's.
-  return { seeAllMedia: () => seeAllMedia('', () => true, true), mediaOpening, noMedia }
+  return { seeAllMedia, mediaOpening, noMedia }
 }

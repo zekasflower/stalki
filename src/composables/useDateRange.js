@@ -39,7 +39,7 @@ function isDay(day) {
  *
  * `profile` is the account the dates are for.
  */
-export function useDateRange(profile, address, { applied } = {}) {
+export function useDateRange(profile, address) {
   // Nothing to find before the account was made, or after today. Written as a
   // date field's value reads ("2026-11-20"), which sorts as dates do, and as
   // the calendar dates the fields and their calendars are held to.
@@ -110,9 +110,6 @@ export function useDateRange(profile, address, { applied } = {}) {
 
     const [first, last] = next.split('..')
     address.set({ from: first, to: last })
-
-    // For the page: dates set in the fields, rather than cleared from them.
-    if (next) applied?.()
   }
 
   watch([from, to], () => {
