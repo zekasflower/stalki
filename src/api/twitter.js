@@ -1,3 +1,5 @@
+import { useOutForToday } from '@/composables/useOutForToday'
+
 /**
  * The lookups: everything the app reads from Twitter, through GetXAPI
  * (docs.getxapi.com).
@@ -428,6 +430,18 @@ async function ask(path) {
 
     if (body?.error || body?.retry_after != null || body?.message) {
       throw new TwitterApiError('The lookup service is busy. Try again shortly.', 'busy')
+    }
+
+    // Everyone's lookups for the day are gone: a dialog says so. Each time
+    // an account is asked for, and once for all the rest (more tweets on the
+    // way down a page, say), which would otherwise bring it back and back.
+    if (body?.spent) {
+      useOutForToday().say({
+        seconds: Number(response.headers.get('Retry-After')) || 0,
+        again: path.startsWith('/user/info'),
+      })
+
+      throw new TwitterApiError('Out of lookups for today.', 'spent')
     }
 
     throw new TwitterApiError('The lookup service is rate limiting us. Try again shortly.', 'rate-limited')

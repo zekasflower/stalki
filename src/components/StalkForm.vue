@@ -59,6 +59,7 @@ function failureMessage(code, handle) {
   if (code === 'not-found') return `No account called @${handle} on Twitter`
   if (code === 'adult') return `@${handle}? That’s haram, bro. We don’t show adult accounts.`
   if (code === 'rate-limited') return TOO_MANY
+  if (code === 'spent') return 'Out of lookups for today.'
   return 'Couldn’t reach Twitter. Try again.'
 }
 

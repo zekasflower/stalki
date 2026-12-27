@@ -1,6 +1,8 @@
 <script setup>
 import { defineAsyncComponent, onMounted, ref } from 'vue'
 
+import { useOutForToday } from '@/composables/useOutForToday'
+
 import BaseHeader from './BaseHeader.vue'
 
 // A page that arrives written out (src/main.js) is taken over in two goes
@@ -22,6 +24,11 @@ const LaterHeader = defineAsyncComponent({
 // needs them to be drawn. What it shows lives in useMediaViewer, so media
 // opened before it arrives shows as soon as it does.
 const MediaViewer = defineAsyncComponent(() => import('@/components/MediaViewer.vue'))
+
+// What says the day's lookups are gone, fetched the first time it is needed:
+// on most days nobody sees it.
+const OutForToday = defineAsyncComponent(() => import('@/components/OutForToday.vue'))
+const { said } = useOutForToday()
 
 // Not while a page is being written out (src/entry-server.js): the viewer
 // asks about the screen as it is set up, and there is none. So it comes once
@@ -45,6 +52,9 @@ onMounted(() => setTimeout(() => { inBrowser.value = true }))
 
     <!-- Opened by whichever tweet's media is clicked (useMediaViewer). -->
     <MediaViewer v-if="inBrowser" />
+
+    <!-- Opened by a lookup turned down for the day (src/api/twitter.js). -->
+    <OutForToday v-if="said" />
 
     <!-- Over everything while a click waits on a lookup (useBusy). -->
     <BusyOverlay />

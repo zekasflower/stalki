@@ -30,7 +30,9 @@ const SEARCH_API = 'https://api.socialdata.tools/twitter'
  * The cap. Every lookup costs, and the address is open to anyone, so each
  * visitor gets so many a minute and a day, and everyone together so many a
  * day. Past any of them the answer is a 429, which the app shows as "Too
- * many lookups" on the homepage and "Couldn't load" on a profile.
+ * many lookups" on the homepage and "Couldn't load" on a profile. Past
+ * everyone's, the answer says so (`spent`), and the app says it in a dialog
+ * of its own (OutForToday.vue).
  */
 const CAPS = [
   { who: 'visitor', seconds: 60, most: 30 },
@@ -656,7 +658,8 @@ async function write(commands) {
 
 /**
  * Counts this lookup against every cap, and says how many seconds to `wait`
- * if one is passed, or nothing if it may go ahead. Also whether it is the
+ * if one is passed, or nothing if it may go ahead, and whether the one passed
+ * is everyone's (the day is `spent`). Also whether it is the
  * visitor's `first` of the day, which the stats count (see STATS), and the
  * key of the `day`'s lookups (see LOOKUPS_KEPT).
  *
@@ -702,15 +705,18 @@ async function overCap(request) {
     const results = await answer.json()
     const count = index => results[counts[index]]?.result
     let wait = 0
+    let spent = false
 
     CAPS.forEach((cap, index) => {
       if (count(index) > cap.most) {
         wait = Math.max(wait, cap.seconds - (now % cap.seconds))
+        if (cap.who === 'everyone') spent = true
       }
     })
 
     return {
       wait: wait || null,
+      spent,
       first: count(CAPS.findIndex(cap => cap.who === 'visitor' && cap.seconds === 86_400)) === 1,
       day: keys[CAPS.findIndex(cap => cap.who === 'everyone' && cap.seconds === 86_400)] ?? null,
     }
@@ -905,7 +911,7 @@ export default async function handler(request, response) {
   }
 
   // Counted, and looked up in the adult accounts, at once: see known().
-  const [{ wait, first, day }, account] = await Promise.all([overCap(request), known(endpoint, one)])
+  const [{ wait, spent, first, day }, account] = await Promise.all([overCap(request), known(endpoint, one)])
 
   // For the stats: a visitor's first lookup of the day is one more visitor,
   // and the day's lookups are kept (see LOOKUPS_KEPT).
@@ -917,7 +923,7 @@ export default async function handler(request, response) {
     await write([...newcomer, missed('capped')])
 
     response.setHeader('Retry-After', String(wait))
-    return response.status(429).json({ status: 'error', msg: 'Too many lookups.' })
+    return response.status(429).json({ status: 'error', msg: 'Too many lookups.', spent })
   }
 
   // Written down whatever becomes of the lookup.
