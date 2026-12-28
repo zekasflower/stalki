@@ -37,7 +37,7 @@ const SEARCH_API = 'https://api.socialdata.tools/twitter'
 const CAPS = [
   { who: 'visitor', seconds: 60, most: 30 },
   { who: 'visitor', seconds: 86_400, most: 400 },
-  { who: 'everyone', seconds: 86_400, most: 9_000 },
+  { who: 'everyone', seconds: 86_400, most: 5_000 },
 ]
 
 // Everyone's count of a day is the day's lookups, which the stats show
